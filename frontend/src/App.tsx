@@ -70,7 +70,7 @@ export function App() {
   const { vehicles, feedStatus, connectionState, isLoading: feedLoading, refreshNow } =
     useLiveVehicles();
 
-  const mapRef = useRef<RadarViewportHandle | null>(null);
+  const mapRef = useRef<RadarViewportHandle>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('journey');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategories, setSelectedCategories] = useState<BusCategory[]>([]);
@@ -494,8 +494,7 @@ export function App() {
                 setRouteFitToken((n) => n + 1);
                 setActiveTab('radar');
               }}
-              onTrackOnRadar={(bus) => {
-                setSelectedVehicleId(bus.vehicleId);
+              onTrackOnRadar={() => {
                 setIsFollowing(true);
                 setActiveTab('radar');
               }}

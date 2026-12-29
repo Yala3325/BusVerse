@@ -54,7 +54,7 @@ function formatGpsClock(iso: string | null, unknown: string): string {
   return `${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} (${ageText})`;
 }
 
-function formatGtfsClock(raw: string | null, unknown: string): string {
+function formatGtfsClock(raw: string | null | undefined, unknown: string): string {
   if (!raw) return unknown;
   const parts = raw.split(':');
   if (parts.length < 2) return raw;

@@ -54,7 +54,7 @@ interface LiveRadarPageProps {
   isSaved: boolean;
   feedErrorMessage: string | null;
   statusMessage: string | null;
-  mapRef: RefObject<RadarViewportHandle | null>;
+  mapRef: RefObject<RadarViewportHandle>;
   onSearchChange: (q: string) => void;
   onToggleCategory: (category: BusCategory) => void;
   onClearCategories: () => void;

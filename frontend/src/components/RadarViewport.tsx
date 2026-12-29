@@ -599,7 +599,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         setViewportMoveToken((n) => n + 1);
       };
 
-      const handleError = (event: maplibregl.ErrorEvent) => {
+      const handleError = (event: { error?: unknown }) => {
         const err = event?.error as { name?: string; status?: number; message?: string } | undefined;
         // Ignore aborted tile requests during zoom/pan or benign non-fatal expression warnings.
         if (!err || err.name === 'AbortError' || err.message?.includes('abort')) {

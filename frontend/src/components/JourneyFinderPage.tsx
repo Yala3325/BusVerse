@@ -50,7 +50,7 @@ interface JourneyFinderPageProps {
   isSaved: boolean;
   feedErrorMessage: string | null;
   statusMessage: string | null;
-  mapRef: RefObject<RadarViewportHandle | null>;
+  mapRef: RefObject<RadarViewportHandle>;
   onToggleViewMode: () => void;
   onLocate: () => void;
   onResetMap: () => void;
@@ -830,7 +830,7 @@ function JourneyResultCard({
                       <Radio className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>
                         {t(language, 'trackLiveBtn')}
-                        {leg.liveSpeedKmh !== null ? ` (${leg.liveSpeedKmh.toFixed(0)} km/h)` : ''}
+                        {leg.liveSpeedKmh != null ? ` (${leg.liveSpeedKmh.toFixed(0)} km/h)` : ''}
                       </span>
                     </button>
                   )}

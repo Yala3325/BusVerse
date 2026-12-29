@@ -732,7 +732,7 @@ function JourneyLegBlock({
             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
               <Radio className="h-3 w-3" aria-hidden="true" />
               <span>
-                {leg.liveSpeedKmh !== null ? `${leg.liveSpeedKmh.toFixed(0)} km/h` : t(language, 'feedOnline')}
+                {leg.liveSpeedKmh != null ? `${leg.liveSpeedKmh.toFixed(0)} km/h` : t(language, 'feedOnline')}
               </span>
             </span>
           )}
