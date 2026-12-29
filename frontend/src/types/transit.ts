@@ -153,7 +153,7 @@ export interface JourneyLeg {
   toStopName: string;
   departureTime: string | null;
   arrivalTime: string | null;
-  durationMinutes: number | None | null;
+  durationMinutes: number | null;
   stopCount: number;
   serviceNumber?: string | null;
   busCategory?: string | null;
