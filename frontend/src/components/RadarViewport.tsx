@@ -1,0 +1,1144 @@
+import { Info } from 'lucide-react';
+import maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { prefetchVisibleVehicleShapes } from '@/services/routesApi';
+import type { Language, RouteDetail, ThemeMode, VehicleObservation, ViewMode } from '@/types/transit';
+import { t } from '@/utils/i18n';
+import {
+  AP_CENTER,
+  AP_DEFAULT_ZOOM,
+  AP_MAX_BOUNDS,
+  AP_MAX_ZOOM,
+  AP_MIN_ZOOM,
+  FALLBACK_MAP_STYLE,
+  MAP_STYLES,
+} from '@/utils/mapConfig';
+import { computeRouteArcLengths, splitRouteAtDistance } from '@/utils/roadMatch';
+import { VehicleMotionEngine } from '@/utils/vehicleMotion';
+import { ErrorBanner } from './StateViews';
+
+const BUS_SOURCE_ID = 'busverse-vehicles';
+const BUS_ICON_ID = 'busverse-bus-icon';
+const ROUTE_OVERLAY_SOURCE_ID = 'busverse-route-overlay';
+
+function createSelectedBusMarkerElement(): HTMLDivElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'pointer-events-none relative flex items-center justify-center';
+  wrap.style.width = '36px';
+  wrap.style.height = '36px';
+  wrap.innerHTML = `
+    <div style="position:absolute;inset:0;border-radius:9999px;background:rgba(249,115,22,0.22);border:2px solid #F97316;"></div>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" style="position:relative;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.35));">
+      <path d="M12 2L16.5 7H7.5L12 2Z" fill="#F97316" stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round"/>
+      <rect x="6.5" y="7" width="11" height="14" rx="3" fill="#F97316" stroke="#FFFFFF" stroke-width="1.5"/>
+      <rect x="8.5" y="9" width="7" height="3.2" rx="1" fill="#FFFFFF" fill-opacity="0.9"/>
+      <rect x="9" y="13.5" width="6" height="4.5" rx="1" fill="#FFFFFF" fill-opacity="0.35"/>
+    </svg>
+  `;
+  return wrap;
+}
+
+export interface RadarViewportHandle {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  resetView: () => void;
+  flyToLocation: (longitude: number, latitude: number, zoom?: number, showUserPin?: boolean) => void;
+}
+
+interface EndpointMarkers {
+  origin: { longitude: number; latitude: number; label: string };
+  destination: { longitude: number; latitude: number; label: string };
+}
+
+interface RadarViewportProps {
+  language: Language;
+  theme: ThemeMode;
+  viewMode: ViewMode;
+  vehicles: VehicleObservation[];
+  totalUnfilteredCount: number;
+  selectedVehicleId: string | null;
+  routeOverlay: RouteDetail | null;
+  endpointMarkers?: EndpointMarkers | null;
+  routeFitToken?: number;
+  isFollowing: boolean;
+  feedErrorMessage: string | null;
+  statusMessage: string | null;
+  onSelectVehicle: (vehicleId: string) => void;
+  onStopFollowing: () => void;
+  onClearRouteOverlay: () => void;
+  onClearFilters: () => void;
+  onRetryFeed: () => void;
+  onOpenAttribution: () => void;
+  onMotionFlagsChange?: (flags: { isInterpolated: boolean; isRoadMatched: boolean }) => void;
+}
+
+/**
+ * Registers an SDF directional bus icon pointing North (0 deg) so MapLibre
+ * rotates it cleanly by GPS bearing and tints it blue (#1746D1) or orange (#F97316).
+ */
+function registerDirectionalBusIcon(map: maplibregl.Map): void {
+  if (map.hasImage(BUS_ICON_ID)) return;
+  const size = 48;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.clearRect(0, 0, size, size);
+  ctx.fillStyle = '#ffffff';
+
+  // Directional forward chevron tip (top / North)
+  ctx.beginPath();
+  ctx.moveTo(24, 3);
+  ctx.lineTo(31, 12);
+  ctx.lineTo(17, 12);
+  ctx.closePath();
+  ctx.fill();
+
+  // Top-down bus body rounded rectangle
+  const x = 14;
+  const y = 11;
+  const w = 20;
+  const h = 32;
+  const r = 5;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+  ctx.fill();
+
+  // Cut out windshield & roof detail using pure path rect (max canvas compatibility)
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillRect(17, 15, 14, 6);
+  ctx.fillRect(18, 25, 12, 10);
+  ctx.globalCompositeOperation = 'source-over';
+
+  const imageData = ctx.getImageData(0, 0, size, size);
+  map.addImage(BUS_ICON_ID, imageData, { sdf: true });
+}
+
+function buildRouteOverlayGeoJson(
+  routeOverlay: RouteDetail | null,
+  splitArcMeters: number | null = null,
+): GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point> {
+  if (!routeOverlay) {
+    return { type: 'FeatureCollection', features: [] };
+  }
+  const features: Array<GeoJSON.Feature<GeoJSON.LineString | GeoJSON.Point>> = [];
+  const lineCoords =
+    routeOverlay.geometry.length >= 2
+      ? routeOverlay.geometry
+      : routeOverlay.stops.map((s) => [s.longitude, s.latitude] as [number, number]);
+
+  if (lineCoords.length >= 2) {
+    if (splitArcMeters !== null) {
+      const arc = computeRouteArcLengths(lineCoords);
+      const { completed, upcoming } = splitRouteAtDistance(lineCoords, arc, splitArcMeters);
+      if (completed.length >= 2) {
+        features.push({
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: completed },
+          properties: { segment: 'completed' },
+        });
+      }
+      if (upcoming.length >= 2) {
+        features.push({
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: upcoming },
+          properties: { segment: 'upcoming' },
+        });
+      }
+    } else {
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: lineCoords },
+        properties: { segment: 'upcoming' },
+      });
+    }
+  }
+
+  for (const stop of routeOverlay.stops) {
+    features.push({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [stop.longitude, stop.latitude] },
+      properties: { stopName: stop.stopName, seq: stop.stopSequence },
+    });
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+function resolveStyleFontStack(map: maplibregl.Map): string[] {
+  try {
+    const layers = map.getStyle()?.layers ?? [];
+    for (const layer of layers) {
+      if (layer.type === 'symbol' && layer.layout && 'text-font' in layer.layout) {
+        const font = layer.layout['text-font'];
+        if (Array.isArray(font) && font.length > 0 && typeof font[0] === 'string') {
+          return font as string[];
+        }
+      }
+    }
+  } catch {
+    // Default OpenFreeMap font fallback.
+  }
+  return ['Noto Sans Regular'];
+}
+
+function attach3DBuildingsLayer(map: maplibregl.Map): void {
+  try {
+    if (map.getLayer('busverse-3d-buildings')) return;
+    const style = map.getStyle();
+    const sources = style?.sources ?? {};
+    const vectorSourceName = Object.keys(sources).find((name) => {
+      const src = sources[name];
+      return src && src.type === 'vector';
+    });
+    if (!vectorSourceName) return;
+
+    const layers = style?.layers ?? [];
+    const hasBuildingLayer = layers.some(
+      (layer) => 'source-layer' in layer && layer['source-layer'] === 'building',
+    );
+    if (!hasBuildingLayer) return;
+
+    map.addLayer({
+      id: 'busverse-3d-buildings',
+      source: vectorSourceName,
+      'source-layer': 'building',
+      type: 'fill-extrusion',
+      minzoom: 13.5,
+      paint: {
+        'fill-extrusion-color': '#CBD5E1',
+        'fill-extrusion-height': ['to-number', ['get', 'render_height'], 12],
+        'fill-extrusion-base': ['to-number', ['get', 'render_min_height'], 0],
+        'fill-extrusion-opacity': 0.55,
+      },
+    });
+  } catch {
+    // Ignore if active tile style omits building extrusion attributes.
+  }
+}
+
+function attachBusLayers(
+  map: maplibregl.Map,
+  geojson: GeoJSON.FeatureCollection<GeoJSON.Point>,
+  routeGeoJson: GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point>,
+): void {
+  attach3DBuildingsLayer(map);
+  const fontStack = resolveStyleFontStack(map);
+
+  if (!map.getSource(ROUTE_OVERLAY_SOURCE_ID)) {
+    map.addSource(ROUTE_OVERLAY_SOURCE_ID, { type: 'geojson', data: routeGeoJson });
+  }
+
+  // Completed portion (soft sky blue dashed)
+  if (!map.getLayer('route-overlay-completed')) {
+    map.addLayer({
+      id: 'route-overlay-completed',
+      type: 'line',
+      source: ROUTE_OVERLAY_SOURCE_ID,
+      filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'segment'], 'completed']],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#93C5FD',
+        'line-width': 4,
+        'line-opacity': 0.9,
+        'line-dasharray': [2, 1.5],
+      },
+    });
+  }
+
+  // Upcoming / active verified route line (Primary Blue #0645E8)
+  if (!map.getLayer('route-overlay-line')) {
+    map.addLayer({
+      id: 'route-overlay-line',
+      type: 'line',
+      source: ROUTE_OVERLAY_SOURCE_ID,
+      filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'segment'], 'completed']],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#0645E8',
+        'line-width': 5,
+        'line-opacity': 0.92,
+      },
+    });
+  }
+
+  // Circular bus stop markers along the highlighted route
+  if (!map.getLayer('route-overlay-stops')) {
+    map.addLayer({
+      id: 'route-overlay-stops',
+      type: 'circle',
+      source: ROUTE_OVERLAY_SOURCE_ID,
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: {
+        'circle-radius': 4.5,
+        'circle-color': '#FFFFFF',
+        'circle-stroke-width': 2.2,
+        'circle-stroke-color': '#0645E8',
+      },
+    });
+  }
+
+  // Readable intermediate stop names when zoomed into route corridor
+  if (!map.getLayer('route-overlay-stop-labels')) {
+    map.addLayer({
+      id: 'route-overlay-stop-labels',
+      type: 'symbol',
+      source: ROUTE_OVERLAY_SOURCE_ID,
+      filter: ['==', ['geometry-type'], 'Point'],
+      minzoom: 10.5,
+      layout: {
+        'text-field': ['get', 'stopName'],
+        'text-font': fontStack,
+        'text-size': 11,
+        'text-offset': [0, 1.15],
+        'text-anchor': 'top',
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': '#111827',
+        'text-halo-color': '#FFFFFF',
+        'text-halo-width': 1.8,
+      },
+    });
+  }
+
+  registerDirectionalBusIcon(map);
+
+  if (!map.getSource(BUS_SOURCE_ID)) {
+    map.addSource(BUS_SOURCE_ID, {
+      type: 'geojson',
+      data: geojson,
+      cluster: true,
+      clusterMaxZoom: 12,
+      clusterRadius: 48,
+    });
+  }
+
+  if (!map.getLayer('bus-clusters')) {
+    map.addLayer({
+      id: 'bus-clusters',
+      type: 'circle',
+      source: BUS_SOURCE_ID,
+      filter: ['has', 'point_count'],
+      paint: {
+        'circle-color': ['step', ['get', 'point_count'], '#0645E8', 100, '#071827'],
+        'circle-radius': ['step', ['get', 'point_count'], 15, 50, 19, 250, 24],
+        'circle-stroke-width': 2,
+        'circle-stroke-color': '#FFFFFF',
+      },
+    });
+  }
+
+  if (!map.getLayer('bus-cluster-count')) {
+    map.addLayer({
+      id: 'bus-cluster-count',
+      type: 'symbol',
+      source: BUS_SOURCE_ID,
+      filter: ['has', 'point_count'],
+      layout: {
+        'text-field': ['get', 'point_count_abbreviated'],
+        'text-font': fontStack,
+        'text-size': 11.5,
+      },
+      paint: {
+        'text-color': '#FFFFFF',
+      },
+    });
+  }
+
+  // Selected bus halo
+  if (!map.getLayer('bus-selected-halo')) {
+    map.addLayer({
+      id: 'bus-selected-halo',
+      type: 'circle',
+      source: BUS_SOURCE_ID,
+      filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'isSelected'], true]],
+      paint: {
+        'circle-radius': 18,
+        'circle-color': 'rgba(249, 115, 22, 0.22)',
+        'circle-stroke-width': 2,
+        'circle-stroke-color': '#F97316',
+      },
+    });
+  }
+
+  const busColorExpression: maplibregl.ExpressionSpecification = [
+    'case',
+    ['==', ['get', 'isSelected'], true],
+    '#F97316',
+    ['==', ['get', 'freshness'], 'fresh'],
+    '#0645E8',
+    ['==', ['get', 'freshness'], 'stale'],
+    '#64748B',
+    '#DC2626',
+  ];
+
+  // Unclustered vehicles without bearing (subtle circle marker)
+  if (!map.getLayer('bus-unclustered-circle')) {
+    map.addLayer({
+      id: 'bus-unclustered-circle',
+      type: 'circle',
+      source: BUS_SOURCE_ID,
+      filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'hasBearing'], false]],
+      paint: {
+        'circle-radius': ['case', ['==', ['get', 'isSelected'], true], 8, 5.5],
+        'circle-color': busColorExpression,
+        'circle-stroke-width': 1.8,
+        'circle-stroke-color': '#FFFFFF',
+      },
+    });
+  }
+
+  // Unclustered directional buses with rotated blue (#1746D1) glyph
+  if (!map.getLayer('bus-unclustered-directional')) {
+    map.addLayer({
+      id: 'bus-unclustered-directional',
+      type: 'symbol',
+      source: BUS_SOURCE_ID,
+      filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'hasBearing'], true]],
+      layout: {
+        'icon-image': BUS_ICON_ID,
+        'icon-size': 0.66,
+        'icon-rotate': ['coalesce', ['get', 'bearing'], 0],
+        'icon-rotation-alignment': 'map',
+        'icon-allow-overlap': true,
+      },
+    paint: {
+        'icon-color': busColorExpression,
+        'icon-halo-color': '#FFFFFF',
+        'icon-halo-width': 1.4,
+      },
+    });
+  }
+}
+
+/**
+ * Interactive MapLibre GL JS light map centered on Andhra Pradesh with GeoJSON clustering,
+ * road-matched requestAnimationFrame movement, thick orange route segments, and Follow Bus.
+ */
+export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>(
+  function RadarViewport(
+    {
+      language,
+      theme,
+      viewMode,
+      vehicles,
+      totalUnfilteredCount,
+      selectedVehicleId,
+      routeOverlay,
+      endpointMarkers = null,
+      routeFitToken = 0,
+      isFollowing,
+      feedErrorMessage,
+      statusMessage,
+      onSelectVehicle,
+      onStopFollowing,
+      onClearRouteOverlay,
+      onClearFilters,
+      onRetryFeed,
+      onOpenAttribution,
+      onMotionFlagsChange,
+    },
+    ref,
+  ) {
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const mapRef = useRef<maplibregl.Map | null>(null);
+    const userMarkerRef = useRef<maplibregl.Marker | null>(null);
+    const selectedMarkerRef = useRef<maplibregl.Marker | null>(null);
+    const originMarkerRef = useRef<maplibregl.Marker | null>(null);
+    const destMarkerRef = useRef<maplibregl.Marker | null>(null);
+    const motionEngineRef = useRef<VehicleMotionEngine>(new VehicleMotionEngine());
+
+    const initialThemeRef = useRef<ThemeMode>(theme);
+    const languageRef = useRef<Language>(language);
+    const vehiclesRef = useRef(vehicles);
+    const selectedVehicleIdRef = useRef(selectedVehicleId);
+    const routeOverlayRef = useRef(routeOverlay);
+    const isFollowingRef = useRef(isFollowing);
+    const viewModeRef = useRef(viewMode);
+    const onSelectVehicleRef = useRef(onSelectVehicle);
+    const onStopFollowingRef = useRef(onStopFollowing);
+    const onMotionFlagsRef = useRef(onMotionFlagsChange);
+    const lastFlagsRef = useRef<{ isInterpolated: boolean; isRoadMatched: boolean }>({
+      isInterpolated: false,
+      isRoadMatched: false,
+    });
+    const usedFallbackStyleRef = useRef(false);
+    const cameraBusyUntilRef = useRef(0);
+    const lastFittedTokenRef = useRef(0);
+
+    languageRef.current = language;
+    vehiclesRef.current = vehicles;
+    selectedVehicleIdRef.current = selectedVehicleId;
+    routeOverlayRef.current = routeOverlay;
+    isFollowingRef.current = isFollowing;
+    viewModeRef.current = viewMode;
+    onSelectVehicleRef.current = onSelectVehicle;
+    onStopFollowingRef.current = onStopFollowing;
+    onMotionFlagsRef.current = onMotionFlagsChange;
+
+    const initialGeoJson = useMemo(
+      () =>
+        motionEngineRef.current.sampleFrame(
+          vehicles,
+          selectedVehicleId,
+          routeOverlay,
+          performance.now(),
+        ).geoJson,
+      // Only compute initial snapshot when map boots; runtime updates flow via motion engine.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [],
+    );
+    const latestGeoJsonRef = useRef(initialGeoJson);
+    const latestRouteGeoJsonRef = useRef(buildRouteOverlayGeoJson(routeOverlay, null));
+
+    const [isLoading, setIsLoading] = useState(true);
+    const [mapError, setMapError] = useState<string | null>(null);
+    const [currentZoom, setCurrentZoom] = useState(AP_DEFAULT_ZOOM);
+    const [reloadToken, setReloadToken] = useState(0);
+    const [shapeRevision, setShapeRevision] = useState(0);
+    const [viewportMoveToken, setViewportMoveToken] = useState(0);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        zoomIn: () => {
+          cameraBusyUntilRef.current = performance.now() + 350;
+          mapRef.current?.zoomIn({ duration: 250 });
+        },
+        zoomOut: () => {
+          cameraBusyUntilRef.current = performance.now() + 350;
+          mapRef.current?.zoomOut({ duration: 250 });
+        },
+        resetView: () => {
+          cameraBusyUntilRef.current = performance.now() + 650;
+          mapRef.current?.flyTo({
+            center: AP_CENTER,
+            zoom: AP_DEFAULT_ZOOM,
+            pitch: viewMode === '3d' ? 52 : 0,
+            bearing: 0,
+            duration: 600,
+          });
+        },
+        flyToLocation: (longitude: number, latitude: number, zoom = 13, showUserPin = false) => {
+          const map = mapRef.current;
+          if (!map) return;
+
+          if (showUserPin) {
+            if (!userMarkerRef.current) {
+              const dot = document.createElement('div');
+              dot.className =
+                'h-4 w-4 rounded-full border-2 border-white bg-[#1746D1] shadow-md ring-4 ring-[#1746D1]/25';
+              userMarkerRef.current = new maplibregl.Marker({ element: dot });
+            }
+            userMarkerRef.current.setLngLat([longitude, latitude]).addTo(map);
+          }
+          map.flyTo({ center: [longitude, latitude], zoom, duration: 700 });
+        },
+      }),
+      [viewMode],
+    );
+
+    useEffect(() => {
+      const container = containerRef.current;
+      if (!container) return;
+
+      setIsLoading(true);
+      setMapError(null);
+      usedFallbackStyleRef.current = false;
+
+      let map: maplibregl.Map;
+      try {
+        map = new maplibregl.Map({
+          fadeDuration: 0,
+          container,
+          style: MAP_STYLES[initialThemeRef.current],
+          center: AP_CENTER,
+          zoom: AP_DEFAULT_ZOOM,
+          minZoom: AP_MIN_ZOOM,
+          maxZoom: AP_MAX_ZOOM,
+          maxBounds: AP_MAX_BOUNDS,
+          pitch: viewMode === '3d' ? 52 : 0,
+          attributionControl: false,
+        });
+      } catch {
+        setIsLoading(false);
+        setMapError(t(languageRef.current, 'mapLoadError'));
+        return;
+      }
+
+      mapRef.current = map;
+
+      const handleLoad = () => {
+        setIsLoading(false);
+        setMapError(null);
+        attachBusLayers(map, latestGeoJsonRef.current, latestRouteGeoJsonRef.current);
+      };
+
+      const handleStyleLoad = () => {
+        setMapError(null);
+        attachBusLayers(map, latestGeoJsonRef.current, latestRouteGeoJsonRef.current);
+      };
+
+      const handleZoom = () => {
+        setCurrentZoom(Number(map.getZoom().toFixed(1)));
+      };
+
+      const handleMoveEnd = () => {
+        setViewportMoveToken((n) => n + 1);
+      };
+
+      const handleError = (event: maplibregl.ErrorEvent) => {
+        const err = event?.error as { name?: string; status?: number; message?: string } | undefined;
+        // Ignore aborted tile requests during zoom/pan or benign non-fatal expression warnings.
+        if (!err || err.name === 'AbortError' || err.message?.includes('abort')) {
+          return;
+        }
+        if (typeof err.status === 'number' && err.status >= 400 && !map.loaded()) {
+          if (!usedFallbackStyleRef.current) {
+            usedFallbackStyleRef.current = true;
+            map.setStyle(FALLBACK_MAP_STYLE);
+            return;
+          }
+          setIsLoading(false);
+          setMapError(t(languageRef.current, 'mapLoadError'));
+        }
+      };
+
+      map.on('load', handleLoad);
+      map.on('style.load', handleStyleLoad);
+      map.on('styleimagemissing', (e) => {
+        if (e.id && !map.hasImage(e.id)) {
+          map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
+        }
+      });
+      map.on('zoomend', handleZoom);
+      map.on('moveend', handleMoveEnd);
+      map.on('dragstart', () => onStopFollowingRef.current());
+      map.on('error', handleError);
+
+      const handleClusterClick = async (event: maplibregl.MapMouseEvent) => {
+        const features = map.queryRenderedFeatures(event.point, { layers: ['bus-clusters'] });
+        const cluster = features[0];
+        if (!cluster || cluster.geometry.type !== 'Point') return;
+        const clusterId = cluster.properties?.cluster_id as number | undefined;
+        const source = map.getSource(BUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        if (clusterId === undefined || !source) return;
+        const nextZoom = await source.getClusterExpansionZoom(clusterId);
+        map.easeTo({
+          center: cluster.geometry.coordinates as [number, number],
+          zoom: nextZoom,
+          duration: 450,
+        });
+      };
+
+      const handleVehicleClick = (event: maplibregl.MapMouseEvent) => {
+        const features = map.queryRenderedFeatures(event.point, {
+          layers: ['bus-unclustered-directional', 'bus-unclustered-circle'],
+        });
+        const vehicleId = features[0]?.properties?.vehicleId as string | undefined;
+        if (vehicleId) {
+          onSelectVehicleRef.current(vehicleId);
+        }
+      };
+
+      const setPointer = () => {
+        map.getCanvas().style.cursor = 'pointer';
+      };
+      const resetPointer = () => {
+        map.getCanvas().style.cursor = '';
+      };
+
+      map.on('click', 'bus-clusters', handleClusterClick);
+      map.on('click', 'bus-unclustered-directional', handleVehicleClick);
+      map.on('click', 'bus-unclustered-circle', handleVehicleClick);
+      for (const layer of ['bus-clusters', 'bus-unclustered-directional', 'bus-unclustered-circle']) {
+        map.on('mouseenter', layer, setPointer);
+        map.on('mouseleave', layer, resetPointer);
+      }
+
+      const resizeObserver = new ResizeObserver(() => {
+        map.resize();
+      });
+      resizeObserver.observe(container);
+
+      return () => {
+        resizeObserver.disconnect();
+        userMarkerRef.current?.remove();
+        userMarkerRef.current = null;
+        selectedMarkerRef.current?.remove();
+        selectedMarkerRef.current = null;
+        originMarkerRef.current?.remove();
+        originMarkerRef.current = null;
+        destMarkerRef.current?.remove();
+        destMarkerRef.current = null;
+        map.remove();
+        mapRef.current = null;
+      };
+    }, [reloadToken]);
+
+    // Prefetch and cache verified GTFS shapes for visible moving buses in viewport.
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map || vehicles.length === 0) return;
+
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => {
+        const bounds = map.getBounds();
+        const inView = vehicles.filter((v) => {
+          if (v.latitude === null || v.longitude === null) return false;
+          if (v.freshness !== 'fresh' || v.speedKmh === null || v.speedKmh < 3) return false;
+          if (!v.tripId && !v.routeId) return false;
+          return bounds.contains([v.longitude, v.latitude]);
+        });
+
+        // Prioritize selected bus first, then moving buses nearest map center.
+        const center = map.getCenter();
+        const sorted = [...inView].sort((a, b) => {
+          if (a.vehicleId === selectedVehicleId) return -1;
+          if (b.vehicleId === selectedVehicleId) return 1;
+          const da =
+            Math.hypot((a.longitude ?? 0) - center.lng, (a.latitude ?? 0) - center.lat);
+          const db =
+            Math.hypot((b.longitude ?? 0) - center.lng, (b.latitude ?? 0) - center.lat);
+          return da - db;
+        });
+
+        const candidates = sorted.slice(0, 40).map((v) => ({
+          tripId: v.tripId,
+          routeId: v.routeId,
+        }));
+
+        if (candidates.length === 0) return;
+        void prefetchVisibleVehicleShapes(candidates, controller.signal).then((added) => {
+          if (added && !controller.signal.aborted) {
+            setShapeRevision((n) => n + 1);
+          }
+        });
+      }, 250);
+
+      return () => {
+        window.clearTimeout(timer);
+        controller.abort();
+      };
+    }, [vehicles, selectedVehicleId, viewportMoveToken]);
+
+    // Drive continuous road-constrained GeoJSON updates via requestAnimationFrame, pausing when hidden.
+    useEffect(() => {
+      const engine = motionEngineRef.current;
+      const shouldAnimate = engine.ingest(vehicles, selectedVehicleId, routeOverlay);
+      let rafId = 0;
+      let lastFullPushMs = -Infinity;
+      let lastRouteSplitMs = -Infinity;
+
+      const syncSelectedMarker = (
+        map: maplibregl.Map,
+        pos: { longitude: number; latitude: number; bearing: number | null } | null,
+      ) => {
+        if (!pos) {
+          selectedMarkerRef.current?.remove();
+          selectedMarkerRef.current = null;
+          return;
+        }
+        if (!selectedMarkerRef.current) {
+          selectedMarkerRef.current = new maplibregl.Marker({
+            element: createSelectedBusMarkerElement(),
+            rotationAlignment: 'map',
+          });
+        }
+        selectedMarkerRef.current
+          .setLngLat([pos.longitude, pos.latitude])
+          .setRotation(pos.bearing ?? 0)
+          .addTo(map);
+      };
+
+      const pushFullFrame = (nowMs: number, force = false): boolean => {
+        const frame = engine.sampleFrame(
+          vehiclesRef.current,
+          selectedVehicleIdRef.current,
+          routeOverlayRef.current,
+          nowMs,
+        );
+        latestGeoJsonRef.current = frame.geoJson;
+
+        const map = mapRef.current;
+        if (map) {
+          const zoom = map.getZoom();
+          const minInterval = zoom >= 10.5 ? 160 : 400;
+          if (force || nowMs - lastFullPushMs >= minInterval) {
+            lastFullPushMs = nowMs;
+            const busSource = map.getSource(BUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+            if (busSource) {
+              busSource.setData(frame.geoJson);
+            }
+          }
+
+          syncSelectedMarker(map, frame.selectedPosition);
+
+          if (routeOverlayRef.current && (force || nowMs - lastRouteSplitMs >= 300)) {
+            lastRouteSplitMs = nowMs;
+            const splitArc = frame.selectedPosition?.arcLengthMeters ?? null;
+            const nextRouteGeo = buildRouteOverlayGeoJson(routeOverlayRef.current, splitArc);
+            latestRouteGeoJsonRef.current = nextRouteGeo;
+            const routeSource = map.getSource(ROUTE_OVERLAY_SOURCE_ID) as
+              | maplibregl.GeoJSONSource
+              | undefined;
+            if (routeSource) {
+              routeSource.setData(nextRouteGeo);
+            }
+          }
+
+          if (
+            isFollowingRef.current &&
+            frame.selectedPosition &&
+            performance.now() > cameraBusyUntilRef.current &&
+            !map.isZooming()
+          ) {
+            const { longitude, latitude, bearing } = frame.selectedPosition;
+            if (viewModeRef.current === '3d' && bearing !== null) {
+              map.jumpTo({ center: [longitude, latitude], bearing });
+            } else {
+              map.jumpTo({ center: [longitude, latitude] });
+            }
+          }
+        }
+
+        const nextFlags = {
+          isInterpolated: frame.selectedPosition?.isEstimatedMovement ?? false,
+          isRoadMatched: frame.selectedPosition?.isRoadMatched ?? false,
+        };
+        if (
+          nextFlags.isInterpolated !== lastFlagsRef.current.isInterpolated ||
+          nextFlags.isRoadMatched !== lastFlagsRef.current.isRoadMatched
+        ) {
+          lastFlagsRef.current = nextFlags;
+          onMotionFlagsRef.current?.(nextFlags);
+        }
+
+        return frame.hasActiveMotion;
+      };
+
+      const pushSelectedFast = (nowMs: number) => {
+        const map = mapRef.current;
+        const selectedId = selectedVehicleIdRef.current;
+        if (!map || !selectedId) {
+          if (map) syncSelectedMarker(map, null);
+          return;
+        }
+
+        const pos = engine.sampleSelectedOnly(
+          vehiclesRef.current,
+          selectedId,
+          routeOverlayRef.current,
+          nowMs,
+        );
+        if (!pos) {
+          syncSelectedMarker(map, null);
+          return;
+        }
+
+        syncSelectedMarker(map, pos);
+
+        if (
+          isFollowingRef.current &&
+          performance.now() > cameraBusyUntilRef.current &&
+          !map.isZooming()
+        ) {
+          if (viewModeRef.current === '3d' && pos.bearing !== null) {
+            map.jumpTo({ center: [pos.longitude, pos.latitude], bearing: pos.bearing });
+          } else {
+            map.jumpTo({ center: [pos.longitude, pos.latitude] });
+          }
+        }
+
+        const nextFlags = {
+          isInterpolated: pos.isEstimatedMovement,
+          isRoadMatched: pos.isRoadMatched,
+        };
+        if (
+          nextFlags.isInterpolated !== lastFlagsRef.current.isInterpolated ||
+          nextFlags.isRoadMatched !== lastFlagsRef.current.isRoadMatched
+        ) {
+          lastFlagsRef.current = nextFlags;
+          onMotionFlagsRef.current?.(nextFlags);
+        }
+      };
+
+      const step = (ts: number) => {
+        if (document.visibilityState === 'hidden') {
+          rafId = 0;
+          return;
+        }
+        const map = mapRef.current;
+        const zoom = map ? map.getZoom() : 7;
+        const fullInterval = zoom >= 10.5 ? 160 : 400;
+
+        let keepGoing = true;
+        if (ts - lastFullPushMs >= fullInterval) {
+          keepGoing = pushFullFrame(ts, false);
+        } else {
+          pushSelectedFast(ts);
+        }
+
+        if (keepGoing) {
+          rafId = window.requestAnimationFrame(step);
+        } else {
+          rafId = 0;
+        }
+      };
+
+      pushFullFrame(performance.now(), true);
+      if (shouldAnimate && document.visibilityState === 'visible') {
+        rafId = window.requestAnimationFrame(step);
+      }
+
+      const handleVisibility = () => {
+        if (document.visibilityState === 'visible') {
+          const active = pushFullFrame(performance.now(), true);
+          if (active && rafId === 0) {
+            rafId = window.requestAnimationFrame(step);
+          }
+        } else if (document.visibilityState === 'hidden' && rafId !== 0) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      };
+      document.addEventListener('visibilitychange', handleVisibility);
+
+      return () => {
+        document.removeEventListener('visibilitychange', handleVisibility);
+        if (rafId) window.cancelAnimationFrame(rafId);
+      };
+    }, [vehicles, selectedVehicleId, routeOverlay, shapeRevision]);
+
+    // Update cleared route overlay cleanly when routeOverlay resets to null
+    useEffect(() => {
+      if (routeOverlay !== null) return;
+      const empty = buildRouteOverlayGeoJson(null, null);
+      latestRouteGeoJsonRef.current = empty;
+      const routeSource = mapRef.current?.getSource(ROUTE_OVERLAY_SOURCE_ID) as
+        | maplibregl.GeoJSONSource
+        | undefined;
+      routeSource?.setData(empty);
+    }, [routeOverlay]);
+
+    // Fit map bounds once per explicit route selection token
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map || !routeOverlay || routeFitToken === 0 || routeFitToken === lastFittedTokenRef.current) {
+        return;
+      }
+      lastFittedTokenRef.current = routeFitToken;
+      const coords =
+        routeOverlay.geometry.length >= 2
+          ? routeOverlay.geometry
+          : routeOverlay.stops.map((s) => [s.longitude, s.latitude] as [number, number]);
+      if (coords.length >= 2) {
+        cameraBusyUntilRef.current = performance.now() + 700;
+        const bounds = coords.reduce(
+          (acc, pt) => acc.extend(pt),
+          new maplibregl.LngLatBounds(coords[0], coords[0]),
+        );
+        map.fitBounds(bounds, {
+          padding: { top: 56, right: 72, bottom: 160, left: 56 },
+          duration: 650,
+        });
+      }
+    }, [routeOverlay, routeFitToken]);
+
+    // Snap camera onto bus when Follow Bus is toggled on
+    useEffect(() => {
+      if (!isFollowing || !selectedVehicleId) return;
+      const target = vehicles.find((bus) => bus.vehicleId === selectedVehicleId);
+      if (!target || target.latitude === null || target.longitude === null) return;
+      cameraBusyUntilRef.current = performance.now() + 550;
+      mapRef.current?.easeTo({
+        center: [target.longitude, target.latitude],
+        zoom: Math.max(mapRef.current.getZoom(), 14),
+        duration: 450,
+      });
+    }, [isFollowing, selectedVehicleId]);
+
+    // Render Source (green A) and Destination (navy B) pins for highlighted routes/journeys
+    useEffect(() => {
+      const map = mapRef.current;
+      originMarkerRef.current?.remove();
+      originMarkerRef.current = null;
+      destMarkerRef.current?.remove();
+      destMarkerRef.current = null;
+      if (!map) return;
+
+      const effectiveEndpoints =
+        endpointMarkers ??
+        (routeOverlay && routeOverlay.stops.length >= 2
+          ? {
+              origin: {
+                longitude: routeOverlay.stops[0].longitude,
+                latitude: routeOverlay.stops[0].latitude,
+                label: routeOverlay.stops[0].stopName,
+              },
+              destination: {
+                longitude: routeOverlay.stops[routeOverlay.stops.length - 1].longitude,
+                latitude: routeOverlay.stops[routeOverlay.stops.length - 1].latitude,
+                label: routeOverlay.stops[routeOverlay.stops.length - 1].stopName,
+              },
+            }
+          : null);
+
+      if (!effectiveEndpoints) return;
+
+      const makePin = (letter: string, bg: string, title: string) => {
+        const el = document.createElement('div');
+        el.title = title;
+        el.className =
+          'flex items-center gap-1 rounded-full border-2 border-white px-2 py-0.5 text-[10px] font-bold text-white shadow-md';
+        el.style.backgroundColor = bg;
+        el.textContent = `${letter} · ${title.slice(0, 14)}`;
+        return el;
+      };
+
+      originMarkerRef.current = new maplibregl.Marker({
+        element: makePin('From', '#16A34A', effectiveEndpoints.origin.label),
+      })
+        .setLngLat([effectiveEndpoints.origin.longitude, effectiveEndpoints.origin.latitude])
+        .addTo(map);
+
+      destMarkerRef.current = new maplibregl.Marker({
+        element: makePin('To', '#071827', effectiveEndpoints.destination.label),
+      })
+        .setLngLat([
+          effectiveEndpoints.destination.longitude,
+          effectiveEndpoints.destination.latitude,
+        ])
+        .addTo(map);
+    }, [endpointMarkers, routeOverlay]);
+
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map || initialThemeRef.current === theme) return;
+      initialThemeRef.current = theme;
+      usedFallbackStyleRef.current = false;
+      map.setStyle(MAP_STYLES[theme]);
+    }, [theme]);
+
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map) return;
+      map.easeTo({
+        pitch: viewMode === '3d' ? 52 : 0,
+        bearing: viewMode === '2d' ? 0 : map.getBearing(),
+        duration: 420,
+      });
+    }, [viewMode]);
+
+    return (
+      <div
+        className="relative h-full w-full overflow-hidden bg-bv-bg"
+        aria-label={t(language, 'mapStageTitle')}
+      >
+        <div ref={containerRef} className="h-full w-full" />
+
+        {isLoading && !mapError && !feedErrorMessage && (
+          <div
+            role="status"
+            className="pointer-events-none absolute left-3 top-3 z-10 rounded-lg border border-bv-border bg-bv-surface px-3 py-1.5 text-xs font-medium text-bv-text shadow-sm"
+          >
+            {t(language, 'mapLoading')}
+          </div>
+        )}
+
+        {(mapError || feedErrorMessage) && (
+          <div className="absolute left-3 right-16 top-3 z-20 max-w-md space-y-2">
+            {mapError && (
+              <ErrorBanner
+                message={mapError}
+                retryLabel={t(language, 'retryAction')}
+                onRetry={() => setReloadToken((token) => token + 1)}
+              />
+            )}
+            {feedErrorMessage && (
+              <ErrorBanner
+                message={feedErrorMessage}
+                retryLabel={t(language, 'retryAction')}
+                onRetry={onRetryFeed}
+              />
+            )}
+          </div>
+        )}
+
+        {statusMessage && !mapError && !feedErrorMessage && (
+          <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-xs rounded-lg border border-bv-border bg-bv-surface px-3 py-2 text-xs font-medium text-[#0645E8] dark:text-[#00B8CF] shadow-sm">
+            {statusMessage}
+          </div>
+        )}
+
+        {!isLoading && !feedErrorMessage && totalUnfilteredCount > 0 && vehicles.length === 0 && (
+          <div className="absolute left-3 top-3 z-20 flex items-center gap-3 rounded-lg border border-bv-border bg-bv-surface px-3.5 py-2.5 text-xs shadow-md">
+            <div>
+              <p className="font-semibold text-bv-text">{t(language, 'noResultsTitle')}</p>
+              <p className="text-bv-muted">{t(language, 'noResultsBody')}</p>
+            </div>
+            <button
+              type="button"
+              onClick={onClearFilters}
+              className="shrink-0 rounded-md bg-[#0645E8] px-2.5 py-1.5 font-semibold text-white hover:opacity-95"
+            >
+              {t(language, 'clearFilters')}
+            </button>
+          </div>
+        )}
+
+        {routeOverlay && (
+          <div className="absolute left-4 top-4 z-20 hidden lg:flex items-center gap-2 rounded-lg border border-[#0645E8]/35 bg-bv-surface px-3 py-1.5 text-xs shadow-sm">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#0645E8]" aria-hidden="true" />
+            <span className="max-w-[260px] truncate font-semibold text-bv-text">
+              {(() => {
+                const routeName =
+                  routeOverlay.route.originStop && routeOverlay.route.destinationStop
+                    ? `${routeOverlay.route.originStop} → ${routeOverlay.route.destinationStop}`
+                    : routeOverlay.route.longName;
+                if (routeOverlay.route.shortName && routeName) {
+                  return `${routeOverlay.route.shortName} · ${routeName}`;
+                }
+                return routeOverlay.route.shortName || routeName || t(language, 'routeScheduleLabel');
+              })()}
+            </span>
+            <button
+              type="button"
+              onClick={onClearRouteOverlay}
+              className="rounded border border-bv-border px-2 py-0.5 text-[11px] font-medium text-bv-muted hover:border-red-400 hover:text-red-500"
+            >
+              {t(language, 'clearRouteOverlay')}
+            </button>
+          </div>
+        )}
+
+        <div className="absolute bottom-2 right-2 lg:bottom-3 lg:right-3 z-10 hidden lg:flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenAttribution}
+            aria-label={t(language, 'attributionButton')}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-bv-border bg-bv-surface px-2.5 text-[11px] font-medium text-bv-muted shadow-sm hover:text-bv-text"
+          >
+            <Info className="h-3 w-3 text-[#0645E8] dark:text-[#00B8CF]" aria-hidden="true" />
+            <span>{t(language, 'attributionShort')}</span>
+          </button>
+          <span className="inline-flex h-7 items-center rounded-md border border-bv-border bg-bv-surface px-2 text-[11px] font-medium text-bv-muted shadow-sm">
+            z{currentZoom.toFixed(1)}
+          </span>
+        </div>
+      </div>
+    );
+  },
+);

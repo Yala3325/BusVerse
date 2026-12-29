@@ -1,0 +1,44 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bv-bg-primary: #F5F7FA;
+  --bv-bg-secondary: #FFFFFF;
+  --bv-accent-primary: #0645E8;
+  --bv-accent-secondary: #00B8CF;
+  --bv-text-main: #111827;
+  --bv-text-muted: #64748B;
+  --bv-warning: #D97706;
+  --bv-error: #DC2626;
+  --bv-border: #E2E8F0;
+}
+
+html.dark {
+  --bv-bg-primary: #071827;
+  --bv-bg-secondary: #0F2336;
+  --bv-accent-primary: #00B8CF;
+  --bv-accent-secondary: #38BDF8;
+  --bv-text-main: #F1F5F9;
+  --bv-text-muted: #94A3B8;
+  --bv-warning: #F59E0B;
+  --bv-error: #EF4444;
+  --bv-border: rgba(226, 232, 240, 0.16);
+}
+
+body {
+  margin: 0;
+  min-width: 360px;
+  background-color: var(--bv-bg-primary);
+  color: var(--bv-text-main);
+  font-family: 'Inter', 'Noto Sans Telugu', system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

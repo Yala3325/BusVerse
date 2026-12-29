@@ -1,0 +1,1 @@
+"""BusVerse FastAPI backend package."""

@@ -1,0 +1,907 @@
+import {
+  ArrowLeftRight,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Map as MapIcon,
+  Radio,
+  Search,
+} from 'lucide-react';
+import { type RefObject, useEffect, useMemo, useState } from 'react';
+import { fetchJourneyOptions, searchStops } from '@/services/journeyApi';
+import type {
+  BusCategory,
+  DelayPrediction,
+  JourneyLeg,
+  JourneyOption,
+  Language,
+  RouteDetail,
+  StopSummary,
+  ThemeMode,
+  VehicleObservation,
+  ViewMode,
+} from '@/types/transit';
+import { getCategoryLabel, t } from '@/utils/i18n';
+import { MapControls } from './MapControls';
+import { RadarViewport, type RadarViewportHandle } from './RadarViewport';
+import { SelectedBusCard } from './SelectedBusCard';
+import { EmptyState, ErrorBanner, LoadingSkeleton } from './StateViews';
+
+type JourneySortKey = 'earliest' | 'duration' | 'category';
+
+const QUICK_ROUTES: Array<{ from: string; to: string }> = [
+  { from: 'Kadapa', to: 'Kalyandurgam' },
+  { from: 'Vijayawada', to: 'Tirupati' },
+  { from: 'Anantapur', to: 'Kalyandurgam' },
+];
+
+interface JourneyFinderPageProps {
+  language: Language;
+  theme: ThemeMode;
+  viewMode: ViewMode;
+  vehicles: VehicleObservation[];
+  selectedBus: VehicleObservation | null;
+  selectedBusRoute: RouteDetail | null;
+  delayPrediction: DelayPrediction | null;
+  routeOverlay: RouteDetail | null;
+  routeFitToken: number;
+  isFollowing: boolean;
+  isSaved: boolean;
+  feedErrorMessage: string | null;
+  statusMessage: string | null;
+  mapRef: RefObject<RadarViewportHandle | null>;
+  onToggleViewMode: () => void;
+  onLocate: () => void;
+  onResetMap: () => void;
+  onSelectBusById: (vehicleId: string) => void;
+  onStopFollowing: () => void;
+  onToggleFollow: () => void;
+  onToggleSaveBus: (bus: VehicleObservation) => void;
+  onClearSelection: () => void;
+  onClearRouteOverlay: () => void;
+  onRetryFeed: () => void;
+  onOpenAttribution: () => void;
+  onOpenTransitExplorer: () => void;
+  onOpen3DCoach: () => void;
+  onViewJourneyRoute: (tripId: string, routeId: string, leg: JourneyLeg) => void;
+  onTrackLiveJourneyBus: (vehicleId: string, tripId: string, routeId: string, leg: JourneyLeg) => void;
+}
+
+function getLocalTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatClock(raw: string | null): string | null {
+  if (!raw) return null;
+  const parts = raw.split(':');
+  if (parts.length < 2) return raw;
+  const hour = Number(parts[0]);
+  const min = parts[1];
+  if (!Number.isFinite(hour)) return raw;
+  if (hour >= 24) {
+    return `${String(hour % 24).padStart(2, '0')}:${min} (+1d)`;
+  }
+  return `${String(hour).padStart(2, '0')}:${min}`;
+}
+
+function formatDuration(minutes: number | null, minUnit: string): string | null {
+  if (minutes === null) return null;
+  if (minutes < 60) return `${minutes} ${minUnit}`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
+
+function safeCategoryLabel(language: Language, cat: string | null | undefined): string | null {
+  if (!cat || cat === 'unclassified') return null;
+  const known: BusCategory[] = [
+    'pallevelugu',
+    'express',
+    'super_luxury',
+    'ultra_deluxe',
+    'indra',
+    'garuda',
+    'amaravathi',
+    'electric',
+  ];
+  return known.includes(cat as BusCategory) ? getCategoryLabel(language, cat as BusCategory) : null;
+}
+
+function parseDepSec(opt: JourneyOption): number {
+  const raw = opt.legs[0]?.departureTime;
+  if (!raw) return 999_999;
+  const parts = raw.split(':').map(Number);
+  if (parts.length < 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return 999_999;
+  return parts[0] * 3600 + parts[1] * 60 + (parts[2] || 0);
+}
+
+/**
+ * Default Journey Finder landing workspace:
+ * Prominent horizontal From/Swap/To/Date search + 40% Results Cards / 60% Interactive Map split.
+ */
+export function JourneyFinderPage({
+  language,
+  theme,
+  viewMode,
+  vehicles,
+  selectedBus,
+  selectedBusRoute,
+  delayPrediction,
+  routeOverlay,
+  routeFitToken,
+  isFollowing,
+  isSaved,
+  feedErrorMessage,
+  statusMessage,
+  mapRef,
+  onToggleViewMode,
+  onLocate,
+  onResetMap,
+  onSelectBusById,
+  onStopFollowing,
+  onToggleFollow,
+  onToggleSaveBus,
+  onClearSelection,
+  onClearRouteOverlay,
+  onRetryFeed,
+  onOpenAttribution,
+  onOpenTransitExplorer,
+  onOpen3DCoach,
+  onViewJourneyRoute,
+  onTrackLiveJourneyBus,
+}: JourneyFinderPageProps) {
+  const todayIso = getLocalTodayIso();
+  const [fromQuery, setFromQuery] = useState('');
+  const [toQuery, setToQuery] = useState('');
+  const [journeyDate, setJourneyDate] = useState(todayIso);
+  const [fromOptions, setFromOptions] = useState<StopSummary[]>([]);
+  const [toOptions, setToOptions] = useState<StopSummary[]>([]);
+  const [fromDropdownAllowed, setFromDropdownAllowed] = useState(false);
+  const [toDropdownAllowed, setToDropdownAllowed] = useState(false);
+  const [selectedFrom, setSelectedFrom] = useState<StopSummary | null>(null);
+  const [selectedTo, setSelectedTo] = useState<StopSummary | null>(null);
+  const [journeys, setJourneys] = useState<JourneyOption[] | null>(null);
+  const [sortBy, setSortBy] = useState<JourneySortKey>('earliest');
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [activeCardKey, setActiveCardKey] = useState<string | null>(null);
+  const [focusedRouteId, setFocusedRouteId] = useState<string | null>(null);
+  const [endpointMarkers, setEndpointMarkers] = useState<{
+    origin: { longitude: number; latitude: number; label: string };
+    destination: { longitude: number; latitude: number; label: string };
+  } | null>(null);
+  const [motionFlags, setMotionFlags] = useState<{
+    isInterpolated: boolean;
+    isRoadMatched: boolean;
+  }>({ isInterpolated: false, isRoadMatched: false });
+
+  useEffect(() => {
+    if (!fromDropdownAllowed || fromQuery.trim().length < 2 || selectedFrom?.stopName === fromQuery) {
+      setFromOptions([]);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const list = await searchStops(fromQuery);
+        if (active) setFromOptions(list);
+      } catch {
+        if (active) setFromOptions([]);
+      }
+    }, 180);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [fromQuery, fromDropdownAllowed, selectedFrom?.stopName]);
+
+  useEffect(() => {
+    if (!toDropdownAllowed || toQuery.trim().length < 2 || selectedTo?.stopName === toQuery) {
+      setToOptions([]);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const list = await searchStops(toQuery);
+        if (active) setToOptions(list);
+      } catch {
+        if (active) setToOptions([]);
+      }
+    }, 180);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [toQuery, toDropdownAllowed, selectedTo?.stopName]);
+
+  const runSearch = async (overrideFrom?: string, overrideTo?: string) => {
+    const cleanFrom = (overrideFrom ?? fromQuery).trim();
+    const cleanTo = (overrideTo ?? toQuery).trim();
+    if (!cleanFrom || !cleanTo) return;
+
+    setIsLoading(true);
+    setErrorMsg(null);
+    setFromDropdownAllowed(false);
+    setToDropdownAllowed(false);
+    setFromOptions([]);
+    setToOptions([]);
+    setActiveCardKey(null);
+    setFocusedRouteId(null);
+    onClearRouteOverlay();
+
+    try {
+      let fromStopObj = overrideFrom ? null : selectedFrom;
+      let toStopObj = overrideTo ? null : selectedTo;
+
+      if (!fromStopObj) {
+        const matches = await searchStops(cleanFrom);
+        if (matches.length > 0) {
+          fromStopObj = matches[0];
+          setSelectedFrom(matches[0]);
+        }
+      }
+      if (!toStopObj) {
+        const matches = await searchStops(cleanTo);
+        if (matches.length > 0) {
+          toStopObj = matches[0];
+          setSelectedTo(matches[0]);
+        }
+      }
+
+      if (fromStopObj && toStopObj) {
+        setEndpointMarkers({
+          origin: {
+            longitude: fromStopObj.longitude,
+            latitude: fromStopObj.latitude,
+            label: fromStopObj.stopName,
+          },
+          destination: {
+            longitude: toStopObj.longitude,
+            latitude: toStopObj.latitude,
+            label: toStopObj.stopName,
+          },
+        });
+      } else {
+        setEndpointMarkers(null);
+      }
+
+      const options = await fetchJourneyOptions(
+        fromStopObj?.stopId ?? cleanFrom,
+        toStopObj?.stopId ?? cleanTo,
+        fromStopObj?.stopName ?? cleanFrom,
+        toStopObj?.stopName ?? cleanTo,
+        journeyDate,
+      );
+      setJourneys(options);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to search journeys right now.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const sortOptions = (list: JourneyOption[]): JourneyOption[] => {
+    return [...list].sort((a, b) => {
+      if (sortBy === 'duration') {
+        const da = a.totalDurationMinutes ?? 99999;
+        const db = b.totalDurationMinutes ?? 99999;
+        if (da !== db) return da - db;
+        return parseDepSec(a) - parseDepSec(b);
+      }
+      if (sortBy === 'category') {
+        const ca = a.legs[0]?.busCategory ?? 'zzz';
+        const cb = b.legs[0]?.busCategory ?? 'zzz';
+        if (ca !== cb) return ca.localeCompare(cb);
+        return parseDepSec(a) - parseDepSec(b);
+      }
+      return parseDepSec(a) - parseDepSec(b);
+    });
+  };
+
+  const directOptions = useMemo(
+    () => sortOptions((journeys ?? []).filter((o) => o.kind === 'direct')),
+    [journeys, sortBy],
+  );
+  const transferOptions = useMemo(
+    () => sortOptions((journeys ?? []).filter((o) => o.kind === 'transfer')),
+    [journeys, sortBy],
+  );
+
+  // Filter live map buses to the selected route when highlighting a journey result, or show statewide buses otherwise
+  const mapVehicles = useMemo(() => {
+    if (!focusedRouteId) return vehicles;
+    const associated = vehicles.filter(
+      (v) => v.routeId === focusedRouteId || (selectedBus && v.vehicleId === selectedBus.vehicleId),
+    );
+    return associated.length > 0 ? associated : vehicles;
+  }, [vehicles, focusedRouteId, selectedBus]);
+
+  const associatedLiveCount = useMemo(() => {
+    if (!focusedRouteId) return 0;
+    return vehicles.filter((v) => v.routeId === focusedRouteId).length;
+  }, [vehicles, focusedRouteId]);
+
+  return (
+    <div className="flex h-full flex-1 flex-col min-h-0 overflow-hidden bg-bv-bg">
+      {/* Horizontal Search Panel */}
+      <section
+        aria-label={t(language, 'navJourney')}
+        className="z-30 shrink-0 border-b border-bv-border bg-bv-surface px-3 py-3 sm:px-5"
+      >
+        <div className="mx-auto max-w-7xl">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_auto_1fr_165px_auto] md:items-end">
+            <div>
+              <label
+                htmlFor="jf-from-input"
+                className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-bv-muted"
+              >
+                {t(language, 'fromStopLabel')}
+              </label>
+              <AutocompleteInput
+                id="jf-from-input"
+                value={fromQuery}
+                placeholder={t(language, 'originStopPlaceholder')}
+                options={fromOptions}
+                onChange={(val) => {
+                  setFromQuery(val);
+                  setSelectedFrom(null);
+                  setFromDropdownAllowed(true);
+                }}
+                onSelect={(stop) => {
+                  setSelectedFrom(stop);
+                  setFromQuery(stop.stopName);
+                  setFromDropdownAllowed(false);
+                  setFromOptions([]);
+                }}
+              />
+            </div>
+
+            <div className="flex justify-center md:pb-0.5">
+              <button
+                type="button"
+                aria-label={t(language, 'swapStops')}
+                title={t(language, 'swapStops')}
+                onClick={() => {
+                  const prevStop = selectedFrom;
+                  const prevQ = fromQuery;
+                  setFromDropdownAllowed(false);
+                  setToDropdownAllowed(false);
+                  setFromOptions([]);
+                  setToOptions([]);
+                  setSelectedFrom(selectedTo);
+                  setFromQuery(toQuery);
+                  setSelectedTo(prevStop);
+                  setToQuery(prevQ);
+                }}
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-bv-border bg-bv-bg text-bv-text hover:border-[#0645E8] hover:text-[#0645E8]"
+              >
+                <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div>
+              <label
+                htmlFor="jf-to-input"
+                className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-bv-muted"
+              >
+                {t(language, 'toStopLabel')}
+              </label>
+              <AutocompleteInput
+                id="jf-to-input"
+                value={toQuery}
+                placeholder={t(language, 'destStopPlaceholder')}
+                options={toOptions}
+                onChange={(val) => {
+                  setToQuery(val);
+                  setSelectedTo(null);
+                  setToDropdownAllowed(true);
+                }}
+                onSelect={(stop) => {
+                  setSelectedTo(stop);
+                  setToQuery(stop.stopName);
+                  setToDropdownAllowed(false);
+                  setToOptions([]);
+                }}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="jf-date-input"
+                className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-bv-muted"
+              >
+                <Calendar className="h-3 w-3" aria-hidden="true" />
+                <span>{t(language, 'journeyDateLabel')}</span>
+              </label>
+              <input
+                id="jf-date-input"
+                name="jf-date"
+                type="date"
+                value={journeyDate}
+                min={todayIso}
+                onChange={(e) => setJourneyDate(e.target.value || todayIso)}
+                className="h-10 w-full rounded-lg border border-bv-border bg-bv-bg px-2.5 text-xs sm:text-sm font-medium text-bv-text focus:border-[#0645E8] focus:bg-bv-surface focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={!fromQuery.trim() || !toQuery.trim() || isLoading}
+              onClick={() => void runSearch()}
+              className="flex h-10 items-center justify-center gap-2 rounded-lg bg-[#0645E8] px-5 text-xs sm:text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-45"
+            >
+              <Search className="h-4 w-4" aria-hidden="true" />
+              <span>{t(language, 'findJourneys')}</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Split Workspace: Left 40% Results / Right 60% Interactive Map */}
+      <div className="flex flex-1 flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden">
+        {/* Left 40% Results Column */}
+        <section
+          aria-label="Available bus services"
+          className="flex w-full shrink-0 lg:shrink lg:h-full lg:w-[40%] lg:min-w-[390px] lg:max-w-[540px] flex-col border-b lg:border-b-0 lg:border-r border-bv-border bg-bv-bg lg:overflow-y-auto p-3 sm:p-4 space-y-3"
+        >
+          {journeyDate !== todayIso && journeys !== null && (
+            <div className="rounded-lg border border-bv-border bg-bv-surface px-3 py-2 text-[11px] font-medium text-bv-muted">
+              {t(language, 'futureDateScheduleNote')}
+            </div>
+          )}
+
+          {errorMsg && <ErrorBanner message={errorMsg} />}
+
+          {isLoading ? (
+            <LoadingSkeleton label={t(language, 'loadingText')} />
+          ) : journeys === null ? (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-bv-border bg-bv-surface p-4">
+                <h2 className="text-sm font-bold text-bv-text">{t(language, 'navJourney')}</h2>
+                <p className="mt-1 text-xs leading-relaxed text-bv-muted">
+                  {language === 'te'
+                    ? 'ఆంధ్రప్రదేశ్ అంతటా ఉన్న ఏపీఎస్‌ఆర్‌టీసీ బస్సు స్టాప్‌ల మధ్య డైరెక్ట్ మరియు కనెక్టింగ్ బస్సులు, సమయాలు మరియు లైవ్ జీపీఎస్ ట్రాకింగ్ వివరాలను చూడండి.'
+                    : 'Search any APSRTC origin and destination across Andhra Pradesh (English, alternate spellings, or Telugu stop names) to view scheduled direct & connecting buses and track active trips live.'}
+                </p>
+                <div className="mt-3">
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-bv-muted">
+                    {t(language, 'popularSearchesLabel')}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_ROUTES.map((pair) => (
+                      <button
+                        key={`${pair.from}-${pair.to}`}
+                        type="button"
+                        onClick={() => {
+                          setFromDropdownAllowed(false);
+                          setToDropdownAllowed(false);
+                          setFromOptions([]);
+                          setToOptions([]);
+                          setFromQuery(pair.from);
+                          setToQuery(pair.to);
+                          setSelectedFrom(null);
+                          setSelectedTo(null);
+                          void runSearch(pair.from, pair.to);
+                        }}
+                        className="rounded-lg border border-bv-border bg-bv-bg px-2.5 py-1.5 text-xs font-semibold text-bv-text hover:border-[#0645E8] hover:text-[#0645E8]"
+                      >
+                        {pair.from} → {pair.to}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : journeys.length === 0 ? (
+            <EmptyState
+              title={t(language, 'noResultsTitle')}
+              body={t(language, 'noJourneysFound')}
+            />
+          ) : (
+            <>
+              {/* Sort & Count Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-bv-border bg-bv-surface px-3 py-2">
+                <span className="text-xs font-bold text-bv-text">
+                  {directOptions.length} {t(language, 'directTrip')} · {transferOptions.length}{' '}
+                  {language === 'te' ? 'కనెక్టింగ్' : 'Connecting'}
+                </span>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      ['earliest', t(language, 'sortEarliest')],
+                      ['duration', t(language, 'sortDuration')],
+                      ['category', t(language, 'sortCategory')],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setSortBy(key)}
+                      className={`rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
+                        sortBy === key
+                          ? 'bg-[#0645E8] text-white'
+                          : 'text-bv-muted hover:bg-bv-bg hover:text-bv-text'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {focusedRouteId && associatedLiveCount > 0 && (
+                <div className="flex items-center justify-between rounded-lg border border-emerald-200 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/15 px-3 py-1.5 text-xs text-[#16A34A] dark:text-emerald-300">
+                  <span className="font-semibold">
+                    {associatedLiveCount} {t(language, 'associatedBusesLabel')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setFocusedRouteId(null)}
+                    className="text-[11px] font-bold underline"
+                  >
+                    Show all buses
+                  </button>
+                </div>
+              )}
+
+              {/* Direct Services */}
+              {directOptions.length > 0 && (
+                <section className="space-y-2">
+                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-[#0645E8] dark:text-[#00B8CF]">
+                    {t(language, 'directServicesHeading')} ({directOptions.length})
+                  </h2>
+                  <ul className="space-y-2.5">
+                    {directOptions.map((opt, idx) => {
+                      const cardKey = `d-${idx}-${opt.legs.map((l) => l.tripId).join('-')}`;
+                      return (
+                        <JourneyResultCard
+                          key={cardKey}
+                          language={language}
+                          option={opt}
+                          isSelected={activeCardKey === cardKey}
+                          onViewRoute={(leg) => {
+                            setActiveCardKey(cardKey);
+                            setFocusedRouteId(leg.routeId || null);
+                            onViewJourneyRoute(leg.tripId, leg.routeId, leg);
+                          }}
+                          onTrackLive={(vid, leg) => {
+                            setActiveCardKey(cardKey);
+                            setFocusedRouteId(leg.routeId || null);
+                            onTrackLiveJourneyBus(vid, leg.tripId, leg.routeId, leg);
+                          }}
+                        />
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+
+              {/* Connecting Services */}
+              {transferOptions.length > 0 && (
+                <section className="space-y-2">
+                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-[#D97706]">
+                    {t(language, 'connectingServicesHeading')} ({transferOptions.length})
+                  </h2>
+                  <ul className="space-y-2.5">
+                    {transferOptions.map((opt, idx) => {
+                      const cardKey = `t-${idx}-${opt.legs.map((l) => l.tripId).join('-')}`;
+                      return (
+                        <JourneyResultCard
+                          key={cardKey}
+                          language={language}
+                          option={opt}
+                          isSelected={activeCardKey === cardKey}
+                          onViewRoute={(leg) => {
+                            setActiveCardKey(cardKey);
+                            setFocusedRouteId(leg.routeId || null);
+                            onViewJourneyRoute(leg.tripId, leg.routeId, leg);
+                          }}
+                          onTrackLive={(vid, leg) => {
+                            setActiveCardKey(cardKey);
+                            setFocusedRouteId(leg.routeId || null);
+                            onTrackLiveJourneyBus(vid, leg.tripId, leg.routeId, leg);
+                          }}
+                        />
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+            </>
+          )}
+        </section>
+
+        {/* Right 60% Interactive Map Column */}
+        <section
+          aria-label={t(language, 'mapStageTitle')}
+          className="relative h-[340px] shrink-0 lg:h-full lg:flex-1 lg:min-h-0"
+        >
+          <RadarViewport
+            ref={mapRef}
+            language={language}
+            theme={theme}
+            viewMode={viewMode}
+            vehicles={mapVehicles}
+            totalUnfilteredCount={vehicles.length}
+            selectedVehicleId={selectedBus?.vehicleId ?? null}
+            routeOverlay={routeOverlay}
+            endpointMarkers={endpointMarkers}
+            routeFitToken={routeFitToken}
+            isFollowing={isFollowing}
+            feedErrorMessage={feedErrorMessage}
+            statusMessage={statusMessage}
+            onSelectVehicle={onSelectBusById}
+            onStopFollowing={onStopFollowing}
+            onClearRouteOverlay={() => {
+              setFocusedRouteId(null);
+              onClearRouteOverlay();
+            }}
+            onClearFilters={() => setFocusedRouteId(null)}
+            onRetryFeed={onRetryFeed}
+            onOpenAttribution={onOpenAttribution}
+            onMotionFlagsChange={setMotionFlags}
+          />
+
+          <div className="absolute right-3 top-3 z-20">
+            <MapControls
+              language={language}
+              viewMode={viewMode}
+              onToggleViewMode={onToggleViewMode}
+              onZoomIn={() => mapRef.current?.zoomIn()}
+              onZoomOut={() => mapRef.current?.zoomOut()}
+              onLocate={onLocate}
+              onResetView={onResetMap}
+            />
+          </div>
+
+          {selectedBus && (
+            <div className="hidden lg:block absolute bottom-4 left-4 z-20 w-[370px] max-w-[calc(100%-2rem)]">
+              <SelectedBusCard
+                language={language}
+                bus={selectedBus}
+                busRoute={selectedBusRoute}
+                delayPrediction={delayPrediction}
+                isFollowing={isFollowing}
+                isSaved={isSaved}
+                isInterpolated={motionFlags.isInterpolated}
+                isRoadMatched={motionFlags.isRoadMatched}
+                onToggleFollow={onToggleFollow}
+                onToggleSave={onToggleSaveBus}
+                onViewTransitExplorer={onOpenTransitExplorer}
+                onOpen3DCoach={onOpen3DCoach}
+                onClose={onClearSelection}
+              />
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function JourneyResultCard({
+  language,
+  option,
+  isSelected,
+  onViewRoute,
+  onTrackLive,
+}: {
+  language: Language;
+  option: JourneyOption;
+  isSelected: boolean;
+  onViewRoute: (leg: JourneyLeg) => void;
+  onTrackLive: (vehicleId: string, leg: JourneyLeg) => void;
+}) {
+  const [expanded, setExpanded] = useState(option.legs.length > 1);
+  const unknown = t(language, 'unknownValue');
+  const firstBusLeg = option.legs.find((l) => l.mode !== 'walk') ?? option.legs[0];
+  const durText = formatDuration(option.totalDurationMinutes, t(language, 'minutesShort'));
+  const hasAnyLive = option.legs.some((l) => Boolean(l.liveVehicleId));
+
+  return (
+    <li
+      className={`rounded-xl border bg-bv-surface p-3.5 shadow-sm transition-colors ${
+        isSelected
+          ? 'border-[#0645E8] ring-2 ring-[#0645E8]/20'
+          : 'border-bv-border hover:border-[#0645E8]/50'
+      }`}
+    >
+      {/* Header Badges: Direct/Transfer, Service No, Category, GPS Live, Delay, Duration */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {firstBusLeg && (firstBusLeg.serviceNumber || firstBusLeg.shortName) && (
+            <span className="rounded bg-[#071827] px-2 py-0.5 text-[11px] font-bold text-white">
+              {firstBusLeg.serviceNumber || firstBusLeg.shortName}
+            </span>
+          )}
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+              option.kind === 'direct'
+                ? 'bg-emerald-50 dark:bg-emerald-500/15 text-[#16A34A] dark:text-emerald-300'
+                : 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
+            }`}
+          >
+            {option.kind === 'direct' ? t(language, 'directTrip') : t(language, 'oneTransfer')}
+          </span>
+          {safeCategoryLabel(language, firstBusLeg?.busCategory) && (
+            <span className="rounded border border-bv-border bg-bv-bg px-1.5 py-0.5 text-[10px] font-semibold text-bv-muted">
+              {safeCategoryLabel(language, firstBusLeg?.busCategory)}
+            </span>
+          )}
+          <span
+            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+              hasAnyLive
+                ? 'border-emerald-200 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/15 text-[#16A34A] dark:text-emerald-300'
+                : 'border-bv-border bg-bv-bg text-bv-muted'
+            }`}
+          >
+            <Radio className="h-2.5 w-2.5" aria-hidden="true" />
+            <span>{hasAnyLive ? t(language, 'gpsAvailableTag') : t(language, 'scheduledOnlyTag')}</span>
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {durText && (
+            <span className="inline-flex items-center gap-1 font-bold text-bv-text">
+              <Clock className="h-3.5 w-3.5 text-[#0645E8] dark:text-[#00B8CF]" aria-hidden="true" />
+              {durText}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setExpanded((p) => !p)}
+            aria-label="Toggle leg details"
+            className="flex h-6 w-6 items-center justify-center rounded border border-bv-border text-bv-muted md:hidden"
+          >
+            {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Primary Leg Summary */}
+      {firstBusLeg && (
+        <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+          <div className="min-w-0">
+            <p className="truncate font-semibold text-bv-text">
+              {firstBusLeg.fromStopName} → {option.legs[option.legs.length - 1]?.toStopName || firstBusLeg.toStopName}
+            </p>
+            <p className="truncate text-[11px] text-bv-muted">
+              {firstBusLeg.longName}
+              {firstBusLeg.delaySeconds !== null && firstBusLeg.delaySeconds !== undefined
+                ? ` · ${
+                    Math.abs(Math.round(firstBusLeg.delaySeconds / 60)) <= 1
+                      ? t(language, 'delayOnTime')
+                      : `${Math.round(firstBusLeg.delaySeconds / 60) > 0 ? '+' : ''}${Math.round(firstBusLeg.delaySeconds / 60)} min delay`
+                  }`
+                : ''}
+            </p>
+          </div>
+          <div className="shrink-0 text-right font-bold text-[#0645E8] dark:text-[#00B8CF]">
+            {formatClock(firstBusLeg.departureTime) ?? unknown} →{' '}
+            {formatClock(option.legs[option.legs.length - 1]?.arrivalTime ?? firstBusLeg.arrivalTime) ?? unknown}
+          </div>
+        </div>
+      )}
+
+      {/* Detailed Legs (always on desktop or expanded on mobile) */}
+      <div className={`${expanded ? 'block' : 'hidden md:block'} mt-2.5 space-y-2`}>
+        {option.legs.map((leg, i) => (
+          <div
+            key={`${leg.tripId}-${i}`}
+            className="rounded-lg border border-bv-border bg-bv-bg p-2.5 text-xs space-y-1.5"
+          >
+            {leg.mode === 'walk' ? (
+              <p className="text-bv-muted">
+                {leg.fromStopName} · {leg.longName}
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5">
+                    {(leg.serviceNumber || leg.shortName) && (
+                      <span className="rounded bg-[#0645E8] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        {leg.serviceNumber || leg.shortName}
+                      </span>
+                    )}
+                    <span className="font-semibold text-bv-text">
+                      {leg.fromStopName} → {leg.toStopName}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-bv-text">
+                    {formatClock(leg.departureTime) ?? unknown} –{' '}
+                    {formatClock(leg.arrivalTime) ?? unknown}
+                    {leg.stopCount > 0 ? ` · ${leg.stopCount} ${t(language, 'stopsShortLabel')}` : ''}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {leg.liveVehicleId && (
+                    <button
+                      type="button"
+                      onClick={() => onTrackLive(leg.liveVehicleId!, leg)}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#F97316] px-2.5 py-1.5 text-[11px] font-bold text-white hover:opacity-95"
+                    >
+                      <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {t(language, 'trackLiveBtn')}
+                        {leg.liveSpeedKmh !== null ? ` (${leg.liveSpeedKmh.toFixed(0)} km/h)` : ''}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onViewRoute(leg)}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#0645E8]/40 bg-bv-surface px-2.5 py-1.5 text-[11px] font-semibold text-[#0645E8] dark:text-[#00B8CF] hover:bg-[#0645E8]/5"
+                  >
+                    <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{t(language, 'showRouteBtn')}</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        ))}
+
+        {option.kind === 'transfer' && option.transferWaitMinutes !== null && (
+          <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+            {option.transferWaitMinutes} {t(language, 'minutesShort')} {t(language, 'transferWait')}
+          </p>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function AutocompleteInput({
+  id,
+  value,
+  placeholder,
+  options,
+  onChange,
+  onSelect,
+}: {
+  id: string;
+  value: string;
+  placeholder: string;
+  options: StopSummary[];
+  onChange: (val: string) => void;
+  onSelect: (stop: StopSummary) => void;
+}) {
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        name={id}
+        type="text"
+        autoComplete="off"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        className="h-10 w-full rounded-lg border border-bv-border bg-bv-bg px-3 text-xs sm:text-sm text-bv-text placeholder:text-bv-muted focus:border-[#0645E8] focus:bg-bv-surface focus:outline-none"
+      />
+      {options.length > 0 && (
+        <ul className="absolute left-0 right-0 top-11 z-50 max-h-56 overflow-y-auto divide-y divide-bv-border rounded-lg border border-bv-border bg-bv-surface shadow-xl">
+          {options.map((stop) => (
+            <li key={stop.stopId}>
+              <button
+                type="button"
+                onClick={() => onSelect(stop)}
+                className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-bv-bg"
+              >
+                <span className="font-semibold text-bv-text">{stop.stopName}</span>
+                <span className="text-[10px] text-bv-muted">{t('en', 'busStopLabel')}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

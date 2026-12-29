@@ -1,0 +1,36 @@
+# Dependencies & virtual environments
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+backend/.venv/
+backend/.venv312/
+data/ml/
+backend/venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+frontend/.env
+backend/.env
+
+# Local databases & large downloaded data caches
+*.db
+*.sqlite
+*.sqlite3
+data/*.zip
+data/*.csv
+data/*.csv.gz
+data/*.pb
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

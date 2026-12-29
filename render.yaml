@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: busverse-api
+    runtime: python
+    plan: free
+    buildCommand: >-
+      cd backend &&
+      pip install --upgrade pip &&
+      pip install -r requirements.txt &&
+      python -m app.services.gtfs_importer &&
+      (pip install -r requirements-ml.txt && python -m app.ml.train_delay_model --from-github || echo "Optional ML model training skipped")
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: PYTHON_VERSION
+        value: 3.12.14
+      - key: UPSTREAM_POLL_INTERVAL_SECONDS
+        value: "25"
+      - key: CORS_ORIGINS
+        sync: false
+      - key: CORS_ORIGIN_REGEX
+        value: "^https://.*\\.vercel\\.app$"

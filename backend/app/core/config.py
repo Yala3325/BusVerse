@@ -1,0 +1,61 @@
+"""Application settings loaded from environment variables with safe defaults."""
+
+import os
+from dataclasses import dataclass, field
+
+
+def _parse_origins(raw_origins: str) -> list[str]:
+    """Split comma-separated CORS origins into a clean list."""
+    return [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Immutable runtime settings for the BusVerse FastAPI service."""
+
+    app_name: str = "BusVerse API"
+    app_version: str = "0.1.0"
+    app_env: str = field(default_factory=lambda: os.getenv("APP_ENV", "development"))
+    cors_origins: list[str] = field(
+        default_factory=lambda: _parse_origins(
+            os.getenv(
+                "CORS_ORIGINS",
+                "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174",
+            )
+        )
+    )
+    cors_origin_regex: str | None = field(
+        default_factory=lambda: os.getenv("CORS_ORIGIN_REGEX") or None
+    )
+    apsrtc_status_url: str = field(
+        default_factory=lambda: os.getenv(
+            "APSRTC_STATUS_URL", "https://maps.reclaim.city/apsrtc/rt/status.json"
+        )
+    )
+    apsrtc_vehicles_url: str = field(
+        default_factory=lambda: os.getenv(
+            "APSRTC_VEHICLES_URL", "https://maps.reclaim.city/apsrtc/rt/vehicle_positions.json"
+        )
+    )
+    apsrtc_trip_updates_url: str = field(
+        default_factory=lambda: os.getenv(
+            "APSRTC_TRIP_UPDATES_URL", "https://maps.reclaim.city/apsrtc/rt/trip_updates.json"
+        )
+    )
+    apsrtc_vehicles_info_url: str = field(
+        default_factory=lambda: os.getenv(
+            "APSRTC_VEHICLES_INFO_URL", "https://maps.reclaim.city/apsrtc/rt/vehicles_info.json"
+        )
+    )
+    upstream_poll_interval_seconds: int = field(
+        default_factory=lambda: max(15, int(os.getenv("UPSTREAM_POLL_INTERVAL_SECONDS", "25")))
+    )
+    upstream_timeout_seconds: float = field(
+        default_factory=lambda: float(os.getenv("UPSTREAM_TIMEOUT_SECONDS", "15"))
+    )
+    database_url: str = field(
+        default_factory=lambda: os.getenv("DATABASE_URL", "sqlite:///./busverse.db")
+    )
+
+
+settings = Settings()

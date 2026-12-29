@@ -1,0 +1,24 @@
+{
+  "name": "BusVerse — APSRTC Bus Tracking",
+  "short_name": "BusVerse",
+  "description": "Mobile-first APSRTC Journey Finder, live radar tracking, and transit explorer for Andhra Pradesh.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F5F7FA",
+  "theme_color": "#071827",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icons/busverse-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/busverse-icon-light.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
