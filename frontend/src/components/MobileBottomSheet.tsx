@@ -13,6 +13,7 @@ interface MobileBottomSheetProps {
   delayPrediction?: DelayPrediction | null;
   isSaved: boolean;
   isFollowing: boolean;
+  usingCachedSnapshot?: boolean;
   onSelectBus: (bus: VehicleObservation) => void;
   onCloseSelectedBus: () => void;
   onToggleSave: (bus: VehicleObservation) => void;
@@ -34,6 +35,7 @@ export function MobileBottomSheet({
   delayPrediction = null,
   isSaved,
   isFollowing,
+  usingCachedSnapshot = false,
   onSelectBus,
   onCloseSelectedBus,
   onToggleSave,
@@ -53,6 +55,7 @@ export function MobileBottomSheet({
           isSaved={isSaved}
           isInterpolated={selectedBus.isInterpolated}
           isRoadMatched={selectedBus.isRoadMatched}
+          usingCachedSnapshot={usingCachedSnapshot}
           onToggleFollow={onToggleFollow}
           onToggleSave={onToggleSave}
           onViewTransitExplorer={onViewTransitExplorer}

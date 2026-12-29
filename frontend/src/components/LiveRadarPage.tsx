@@ -52,6 +52,7 @@ interface LiveRadarPageProps {
   freshnessFilter: FreshnessFilter;
   isFollowing: boolean;
   isSaved: boolean;
+  usingCachedSnapshot?: boolean;
   feedErrorMessage: string | null;
   statusMessage: string | null;
   mapRef: RefObject<RadarViewportHandle>;
@@ -99,6 +100,7 @@ export function LiveRadarPage({
   freshnessFilter,
   isFollowing,
   isSaved,
+  usingCachedSnapshot = false,
   feedErrorMessage,
   statusMessage,
   mapRef,
@@ -167,9 +169,8 @@ export function LiveRadarPage({
       {/* Collapsible Desktop Radar Sidebar */}
       <aside
         aria-label={t(language, 'navRadar')}
-        className={`hidden lg:flex shrink-0 flex-col border-r border-bv-border bg-bv-surface transition-all duration-200 ${
-          panelCollapsed ? 'w-12' : 'w-[310px]'
-        }`}
+        className={`hidden lg:flex shrink-0 flex-col border-r border-bv-border bg-bv-surface transition-all duration-200 ${panelCollapsed ? 'w-12' : 'w-[310px]'
+          }`}
       >
         <div className="flex items-center justify-between border-b border-bv-border px-3 py-2.5">
           {!panelCollapsed && (
@@ -215,11 +216,10 @@ export function LiveRadarPage({
                       type="button"
                       onClick={() => onChangeFreshness(fp.id)}
                       aria-pressed={active}
-                      className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
-                        active
-                          ? 'border-[#0645E8] bg-[#0645E8]/10 text-[#0645E8] dark:border-[#00B8CF] dark:text-[#00B8CF]'
-                          : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
-                      }`}
+                      className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${active
+                        ? 'border-[#0645E8] bg-[#0645E8]/10 text-[#0645E8] dark:border-[#00B8CF] dark:text-[#00B8CF]'
+                        : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
+                        }`}
                     >
                       <span className={`h-2 w-2 rounded-full ${fp.dotClass}`} aria-hidden="true" />
                       <span className="truncate">{fp.label}</span>
@@ -234,11 +234,10 @@ export function LiveRadarPage({
                   type="button"
                   aria-pressed={selectedCategories.length === 0}
                   onClick={onClearCategories}
-                  className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
-                    selectedCategories.length === 0
-                      ? 'border-[#0645E8] bg-[#0645E8] text-white'
-                      : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
-                  }`}
+                  className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${selectedCategories.length === 0
+                    ? 'border-[#0645E8] bg-[#0645E8] text-white'
+                    : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
+                    }`}
                 >
                   {t(language, 'allCategories')}
                 </button>
@@ -250,11 +249,10 @@ export function LiveRadarPage({
                       type="button"
                       aria-pressed={selected}
                       onClick={() => onToggleCategory(category)}
-                      className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
-                        selected
-                          ? 'border-[#0645E8] bg-[#0645E8] text-white'
-                          : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
-                      }`}
+                      className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${selected
+                        ? 'border-[#0645E8] bg-[#0645E8] text-white'
+                        : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
+                        }`}
                     >
                       {getCategoryLabel(language, category)}
                     </button>
@@ -266,7 +264,7 @@ export function LiveRadarPage({
             {/* Scrollable Live Bus List */}
             <div className="flex-1 overflow-y-auto divide-y divide-bv-border">
               {connectionState === 'loading' && vehicles.length === 0 ? (
-                <LoadingSkeleton label={t(language, 'loadingText')} />
+                <LoadingSkeleton label={t(language, 'loadingText')} theme={theme} />
               ) : displayedBuses.length === 0 ? (
                 <div className="p-4">
                   <EmptyState
@@ -295,9 +293,9 @@ export function LiveRadarPage({
                         : getCategoryLabel(language, bus.busCategory);
                     const plateOrDepot = bus.registrationNumber ?? bus.depot ?? unknown;
                     const freshnessDot =
-                      bus.freshness === 'fresh'
+                      bus.freshness === 'fresh' && !usingCachedSnapshot
                         ? 'bg-[#16A34A]'
-                        : bus.freshness === 'stale'
+                        : bus.latitude !== null && bus.longitude !== null
                           ? 'bg-amber-500'
                           : 'bg-red-500';
 
@@ -307,18 +305,16 @@ export function LiveRadarPage({
                         type="button"
                         onClick={() => onSelectBus(bus)}
                         aria-pressed={isSelected}
-                        className={`flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors ${
-                          isSelected
-                            ? 'bg-orange-50/90 dark:bg-orange-500/15 border-l-4 border-l-[#F97316]'
-                            : 'hover:bg-bv-bg border-l-4 border-l-transparent'
-                        }`}
+                        className={`flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors ${isSelected
+                          ? 'bg-orange-50/90 dark:bg-orange-500/15 border-l-4 border-l-[#F97316]'
+                          : 'hover:bg-bv-bg border-l-4 border-l-transparent'
+                          }`}
                       >
                         <span
-                          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${
-                            isSelected
-                              ? 'bg-[#F97316] text-white'
-                              : 'bg-[#0645E8]/10 text-[#0645E8] dark:text-[#00B8CF]'
-                          }`}
+                          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${isSelected
+                            ? 'bg-[#F97316] text-white'
+                            : 'bg-[#0645E8]/10 text-[#0645E8] dark:text-[#00B8CF]'
+                            }`}
                           aria-hidden="true"
                         >
                           <Bus className="h-3.5 w-3.5" />
@@ -381,6 +377,7 @@ export function LiveRadarPage({
           routeOverlay={routeOverlay}
           routeFitToken={routeFitToken}
           isFollowing={isFollowing}
+          usingCachedSnapshot={usingCachedSnapshot}
           feedErrorMessage={feedErrorMessage}
           statusMessage={statusMessage}
           onSelectVehicle={onSelectBusById}
@@ -443,6 +440,7 @@ export function LiveRadarPage({
               isSaved={isSaved}
               isInterpolated={motionFlags.isInterpolated}
               isRoadMatched={motionFlags.isRoadMatched}
+              usingCachedSnapshot={usingCachedSnapshot}
               onToggleFollow={onToggleFollow}
               onToggleSave={onToggleSaveBus}
               onViewTransitExplorer={onOpenTransitExplorer}
@@ -463,6 +461,7 @@ export function LiveRadarPage({
           delayPrediction={delayPrediction}
           isSaved={isSaved}
           isFollowing={isFollowing}
+          usingCachedSnapshot={usingCachedSnapshot}
           onSelectBus={onSelectBus}
           onCloseSelectedBus={onClearSelection}
           onToggleSave={onToggleSaveBus}

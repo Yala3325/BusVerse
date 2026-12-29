@@ -43,16 +43,16 @@
 
 ## 4. Free-Tier Deployment Guide (₹0)
 
-### Step A — Deploy Backend (`render.yaml` on Render Free Tier)
+### Step A — Deploy AI / ML & Static GTFS Backend (`render.yaml` on Render Free Tier)
 1. Push the repository to **GitHub Free**.
 2. In Render, create a new **Blueprint** or **Web Service** pointing to `render.yaml` (`rootDir: backend`, `plan: free`).
-3. Set `CORS_ORIGINS` in Render Environment Variables to your Vercel frontend URL (e.g. `https://busverse.vercel.app`).
-4. Verify `/health` returns `{"status": "ok"}`. *(Note: Render Free sleeps after 15 min idle; BusVerse's UI displays non-blocking loading/unavailable states during cold starts.)*
+3. Set `CORS_ORIGINS` in Render Environment Variables to your Vercel frontend URL (e.g. `https://bus-verse.vercel.app`).
+4. Verify `/health` returns `{"status": "ok"}`. *(Note: Render Free sleeps after 15 min idle; Core Live Radar runs independently via Vercel Serverless Functions `/api/live/*` without blocking on Render!)*
 
-### Step B — Deploy Frontend (`frontend/vercel.json` on Vercel Hobby Free)
+### Step B — Deploy Frontend & Serverless Live API (`frontend/vercel.json` + `frontend/api/` on Vercel Hobby Free)
 1. Import the GitHub repository into **Vercel** with Root Directory set to `frontend`.
-2. Add Environment Variable `VITE_API_BASE_URL` = your Render backend URL (e.g. `https://busverse-api.onrender.com`).
-3. Deploy — Vercel builds `tsc --noEmit && vite build` and serves the PWA over HTTPS at ₹0.
+2. Verify [frontend/vercel.json](file:///d:/BusVerse/frontend/vercel.json) rewrites ONLY `/api/v1/:path*`, `/health`, and `/ready` to Render so `/api/live/*` and `/api/health` execute directly on Vercel Functions with CDN caching (`s-maxage=30, stale-while-revalidate=60`).
+3. Deploy — Vercel builds `tsc --noEmit && vite build` and deploys both the React PWA and the serverless live APSRTC GPS APIs over HTTPS at ₹0.
 
 ---
 

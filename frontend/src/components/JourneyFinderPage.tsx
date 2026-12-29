@@ -48,6 +48,7 @@ interface JourneyFinderPageProps {
   routeFitToken: number;
   isFollowing: boolean;
   isSaved: boolean;
+  usingCachedSnapshot?: boolean;
   feedErrorMessage: string | null;
   statusMessage: string | null;
   mapRef: RefObject<RadarViewportHandle>;
@@ -136,6 +137,7 @@ export function JourneyFinderPage({
   routeFitToken,
   isFollowing,
   isSaved,
+  usingCachedSnapshot = false,
   feedErrorMessage,
   statusMessage,
   mapRef,
@@ -459,7 +461,7 @@ export function JourneyFinderPage({
           {errorMsg && <ErrorBanner message={errorMsg} />}
 
           {isLoading ? (
-            <LoadingSkeleton label={t(language, 'loadingText')} />
+            <LoadingSkeleton label={t(language, 'loadingText')} theme={theme} />
           ) : journeys === null ? (
             <div className="space-y-3">
               <div className="rounded-xl border border-bv-border bg-bv-surface p-4">
@@ -634,6 +636,7 @@ export function JourneyFinderPage({
             endpointMarkers={endpointMarkers}
             routeFitToken={routeFitToken}
             isFollowing={isFollowing}
+            usingCachedSnapshot={usingCachedSnapshot}
             feedErrorMessage={feedErrorMessage}
             statusMessage={statusMessage}
             onSelectVehicle={onSelectBusById}
@@ -661,7 +664,7 @@ export function JourneyFinderPage({
           </div>
 
           {selectedBus && (
-            <div className="hidden lg:block absolute bottom-4 left-4 z-20 w-[370px] max-w-[calc(100%-2rem)]">
+            <div className="fixed inset-x-3 bottom-16 z-30 flex justify-center lg:absolute lg:inset-x-auto lg:bottom-4 lg:left-4 lg:z-20 lg:block lg:w-[370px] lg:max-w-[calc(100%-2rem)]">
               <SelectedBusCard
                 language={language}
                 bus={selectedBus}
@@ -671,6 +674,7 @@ export function JourneyFinderPage({
                 isSaved={isSaved}
                 isInterpolated={motionFlags.isInterpolated}
                 isRoadMatched={motionFlags.isRoadMatched}
+                usingCachedSnapshot={usingCachedSnapshot}
                 onToggleFollow={onToggleFollow}
                 onToggleSave={onToggleSaveBus}
                 onViewTransitExplorer={onOpenTransitExplorer}

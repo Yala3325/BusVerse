@@ -131,3 +131,17 @@
    - **OpenFreeMap** (`https://tiles.openfreemap.org/styles/positron` / dark equivalent or OSM-derived vector style) is verified working with `Access-Control-Allow-Origin: *` and ₹0 cost alongside MapLibre GL JS.
 4. **Bus Category Mapping Verified:**
    - Join `vehicle_positions.json` `vehicle.id` with `rt/vehicles_info.json` to obtain genuine APSRTC bus categories (`Pallevelugu`, `Express`, `Super Luxury`, `Ultra Deluxe`, `Indra AC`, etc.) without guessing. Any vehicle missing from `vehicles_info.json` remains `Unclassified` / `Unknown`.
+
+---
+
+## 4. Fault-Tolerant Feed Management & Failover Architecture
+
+Root causes diagnosed in the initial Stage 6 implementation and permanently resolved:
+1. **Single-shot HTTP fetch without retries/pooling:** Recreating `httpx.AsyncClient` without retries or backoff/jitter caused transient TLS/502/timeout hiccups to surface immediately as feed outages.
+2. **Cache erasure on error:** Returning `vehicles: []` during transient exceptions cleared valid positions from both backend cache and frontend state, accompanied by an intrusive map overlay banner.
+3. **Lack of schema/sanity gates & failover:** Transient empty/error JSON payloads were not validated before replacing cached state, and the authorized Reclaim REST fallback (`https://api.reclaim.city/transit/v1/buses?system=apsrtc`) was unused.
+
+**Permanent Production Architecture:**
+- **Single-Flight Shared Cache (`backend/app/services/feed_poller.py`):** Persistent pooled `httpx.AsyncClient` with `asyncio.Task` coalescing (`1` upstream poll per TTL regardless of concurrent users), granular timeouts, exponential backoff + jitter retries, automatic client recovery on `TransportError`, and structured JSON health logs (`busverse.feed`).
+- **Strict Payload Validation & Authorized Failover:** Rejects malformed/corrupt payloads (`validationRejections`) before touching `_last_valid_snapshot`; activates `https://api.reclaim.city/transit/v1/buses?system=apsrtc` (`activeSource: "failover"`) only after primary fails retries and validates coordinates/timestamps strictly.
+- **Last-Known Preservation & Independent Frontend Recovery (`useLiveVehicles.ts`):** Backend and frontend preserve the last successful GPS snapshot and original `observedAt` timestamps, re-evaluate freshness (`fresh` -> `stale` -> `Last known location`), use independent exponential backoff + jitter + `online`/`visibilitychange` auto-reconnect, display compact status inside `FeedStatusBadge`, and automatically resume road-aligned `VehicleMotionEngine` animation once fresh GPS returns.

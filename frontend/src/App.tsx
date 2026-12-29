@@ -67,8 +67,15 @@ export function App() {
   const [theme, toggleTheme] = useTheme();
   const [language, toggleLanguage] = useLanguage();
   const { items: savedItems, removeItem, toggleItem } = useSavedItems();
-  const { vehicles, feedStatus, connectionState, isLoading: feedLoading, refreshNow } =
-    useLiveVehicles();
+  const {
+    vehicles,
+    feedStatus,
+    connectionState,
+    isLoading: feedLoading,
+    frontendErrorKind,
+    nextReconnectInSec,
+    refreshNow,
+  } = useLiveVehicles();
 
   const mapRef = useRef<RadarViewportHandle>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('journey');
@@ -349,6 +356,10 @@ export function App() {
     selectedBus !== null && savedItems.some((item) => item.id === `bus:${selectedBus.vehicleId}`);
 
   const liveCount = feedStatus?.reportedVehicleCount ?? vehicles.length;
+  const usingCachedSnapshot =
+    Boolean(feedStatus?.usingCachedSnapshot) ||
+    connectionState === 'degraded' ||
+    connectionState === 'reconnecting';
 
   return (
     <MotionConfig reducedMotion="user">
@@ -359,6 +370,10 @@ export function App() {
           activeTab={activeTab}
           connectionState={connectionState}
           liveCount={liveCount}
+          feedStatus={feedStatus}
+          frontendErrorKind={frontendErrorKind}
+          nextReconnectInSec={nextReconnectInSec}
+          onRetryFeed={() => void refreshNow()}
           savedCount={savedItems.length}
           onSelectTab={(tab) => {
             setCoach3DOpen(false);
@@ -376,7 +391,7 @@ export function App() {
                 setMapHint(t(language, 'webglFallbackNotice'));
               }}
             >
-              <Suspense fallback={<LoadingSkeleton label={t(language, 'loading3dScene')} />}>
+              <Suspense fallback={<LoadingSkeleton label={t(language, 'loading3dScene')} theme={theme} />}>
                 <Bus3DExplorer
                   language={language}
                   theme={theme}
@@ -404,6 +419,7 @@ export function App() {
               routeFitToken={routeFitToken}
               isFollowing={isFollowing}
               isSaved={isSelectedBusSaved}
+              usingCachedSnapshot={usingCachedSnapshot}
               feedErrorMessage={feedErrorMessage}
               statusMessage={mapHint}
               mapRef={mapRef}
@@ -445,6 +461,7 @@ export function App() {
               freshnessFilter={freshnessFilter}
               isFollowing={isFollowing}
               isSaved={isSelectedBusSaved}
+              usingCachedSnapshot={usingCachedSnapshot}
               feedErrorMessage={feedErrorMessage}
               statusMessage={mapHint}
               mapRef={mapRef}
@@ -485,6 +502,7 @@ export function App() {
               preselectedRoute={preselectedRoute}
               isFollowing={isFollowing}
               isSaved={isSelectedBusSaved}
+              usingCachedSnapshot={usingCachedSnapshot}
               onToggleFollow={() => setIsFollowing((prev) => !prev)}
               onToggleSaveBus={handleToggleSaveBus}
               onToggleSaveRoute={handleToggleSaveRoute}

@@ -111,6 +111,7 @@ export class VehicleMotionEngine {
     vehicles: VehicleObservation[],
     selectedVehicleId: string | null,
     activeRoute: RouteDetail | null,
+    allowExtrapolation = true,
   ): boolean {
     const now = performance.now();
     const wallNow = Date.now();
@@ -151,6 +152,7 @@ export class VehicleMotionEngine {
         v.speedKmh < MIN_MOVING_SPEED_KMH ||
         v.currentStatus === 'STOPPED_AT';
       const canExtrapolate =
+        allowExtrapolation &&
         v.freshness === 'fresh' &&
         !isStationary &&
         isRoadMatched &&

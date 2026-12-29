@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { reevaluateSnapshotFreshness } from '@/hooks/useLiveVehicles';
+import { checkVercelLiveHealth, fetchLiveVehicles } from '@/services/liveApi';
 import type { VehicleObservation } from '@/types/transit';
+import {
+  normalizePrimaryVehicles,
+  normalizeRestFailover,
+  normalizeTripUpdatesList,
+} from '../../../api/_lib/apsrtc';
 import { projectVehiclesTo3D } from '@/utils/geo3d';
 import { getCategoryLabel, t, type TranslationKey } from '@/utils/i18n';
 import { computeTripProgress, computeRouteArcLengths, matchPointToRoute, splitRouteAtDistance } from '@/utils/roadMatch';
@@ -211,5 +218,212 @@ describe('BusVerse core frontend utilities', () => {
     const stoppedBus = { ...movingBus, vehicleId: 'v-stopped', speedKmh: 0 };
     const stoppedActive = engine.ingest([stoppedBus], stoppedBus.vehicleId, curvedRoute);
     expect(stoppedActive).toBe(false);
+  });
+
+  it('marks outdated preserved positions cleanly and resumes motion on fresh GPS', () => {
+    const engine = new VehicleMotionEngine();
+    const tNowMs = Date.now();
+    const freshObsIso = new Date(tNowMs - 10_000).toISOString();
+    const movingBus: VehicleObservation = {
+      ...SAMPLE_VEHICLES[0],
+      latitude: 16.5,
+      longitude: 80.6,
+      bearing: 90,
+      speedKmh: 54,
+      observedAt: freshObsIso,
+      freshness: 'fresh',
+    };
+    const curvedRoute = {
+      route: {
+        routeId: movingBus.routeId!,
+        shortName: 'ICP2',
+        longName: 'Recovery Test',
+        routeDesc: '',
+        tripCount: 1,
+      },
+      sampleTripId: movingBus.tripId,
+      headsign: null,
+      geometry: [
+        [80.6, 16.5],
+        [80.61, 16.5],
+      ] as Array<[number, number]>,
+      stops: [],
+      scheduleSource: 'official_schedule',
+    };
+
+    // 1. Fresh live tracking active
+    expect(engine.ingest([movingBus], movingBus.vehicleId, curvedRoute)).toBe(true);
+
+    // 2. Temporary disconnection -> age passes 300s, preserved freshness re-evaluates to stale
+    const aged = reevaluateSnapshotFreshness([movingBus], tNowMs + 300_000);
+    expect(aged.vehicles[0].freshness).toBe('stale');
+    expect(aged.vehicles[0].observedAt).toBe(freshObsIso);
+    expect(aged.staleCount).toBe(1);
+
+    // Stale feed pauses road-aligned extrapolation safely
+    expect(engine.ingest(aged.vehicles, movingBus.vehicleId, curvedRoute)).toBe(false);
+
+    // 3. Reconnection delivers fresh GPS fix -> motion resumes automatically
+    const recoveredBus: VehicleObservation = {
+      ...movingBus,
+      longitude: 80.602,
+      observedAt: new Date(Date.now() - 2_000).toISOString(),
+      freshness: 'fresh',
+    };
+    expect(engine.ingest([recoveredBus], recoveredBus.vehicleId, curvedRoute, true)).toBe(true);
+
+    // 4. Cached snapshot freezes extrapolation immediately even when timestamp < 120s old
+    expect(engine.ingest([recoveredBus], recoveredBus.vehicleId, curvedRoute, false)).toBe(false);
+  });
+
+  it('handles HTTP 403/404/429/500/503/413, Retry-After, invalid JSON, /api/health, and network failures', async () => {
+    const originalFetch = globalThis.fetch;
+
+    try {
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response('{not-valid-json', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ) as typeof fetch;
+      const invalidJson = await fetchLiveVehicles();
+      expect(invalidJson.ok).toBe(false);
+      if (!invalidJson.ok) expect(invalidJson.errorKind).toBe('invalid_payload');
+
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response('Forbidden', { status: 403 }),
+      ) as typeof fetch;
+      const err403 = await fetchLiveVehicles();
+      expect(err403.ok).toBe(false);
+      if (!err403.ok) {
+        expect(err403.errorKind).toBe('http_403');
+        expect(err403.retryable).toBe(false);
+      }
+
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response('Not Found', { status: 404 }),
+      ) as typeof fetch;
+      const err404 = await fetchLiveVehicles();
+      expect(err404.ok).toBe(false);
+      if (!err404.ok) {
+        expect(err404.errorKind).toBe('http_404');
+        expect(err404.retryable).toBe(false);
+      }
+
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response('Rate Limited', {
+          status: 429,
+          headers: { 'Retry-After': '45' },
+        }),
+      ) as typeof fetch;
+      const err429 = await fetchLiveVehicles();
+      expect(err429.ok).toBe(false);
+      if (!err429.ok) {
+        expect(err429.errorKind).toBe('http_429');
+        expect(err429.retryable).toBe(true);
+        expect(err429.retryAfterSeconds).toBe(45);
+      }
+
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response('Err', { status: 500 })) as typeof fetch;
+      const err500 = await fetchLiveVehicles();
+      expect(err500.ok).toBe(false);
+      if (!err500.ok) expect(err500.errorKind).toBe('http_500');
+
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response('Busy', { status: 503 })) as typeof fetch;
+      const err503 = await fetchLiveVehicles();
+      expect(err503.ok).toBe(false);
+      if (!err503.ok) expect(err503.errorKind).toBe('http_503');
+
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response('Too large', { status: 413 })) as typeof fetch;
+      const err413 = await fetchLiveVehicles();
+      expect(err413.ok).toBe(false);
+      if (!err413.ok) expect(err413.errorKind).toBe('payload_limit');
+
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response('{"status":"ok","runtime":"vercel-serverless"}', { status: 200 }),
+      ) as typeof fetch;
+      expect(await checkVercelLiveHealth()).toBe(true);
+
+      globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch')) as typeof fetch;
+      const netErr = await fetchLiveVehicles();
+      expect(netErr.ok).toBe(false);
+      if (!netErr.ok) expect(netErr.errorKind).toBe('network_error');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('normalizes GTFS-RT, trip updates, and REST failover in Vercel serverless helpers', () => {
+    const nowSec = 1798519340;
+    const primary = normalizePrimaryVehicles(
+      {
+        entity: [
+          {
+            id: 'V1',
+            vehicle: {
+              trip: { tripId: 'T1', routeId: 'R1' },
+              position: { latitude: 16.51, longitude: 80.65, bearing: 90, speed: 12.5 },
+              timestamp: String(nowSec - 15),
+              vehicle: { id: 'V1', licensePlate: 'AP16Z0101' },
+            },
+          },
+        ],
+      },
+      {
+        entity: [
+          {
+            tripUpdate: {
+              trip: { tripId: 'T1' },
+              stopTimeUpdate: [{ stopId: 'S1', arrival: { delay: 60, time: String(nowSec + 300) } }],
+            },
+          },
+        ],
+      },
+      { v: { V1: { service: 'EXPRESS', route: '900' } } },
+      { vehicles: 1 },
+      nowSec,
+    );
+
+    expect(primary.status.state).toBe('online');
+    expect(primary.status.activeSource).toBe('primary');
+    expect(primary.vehicles[0].speedKmh).toBe(45);
+    expect(primary.vehicles[0].busCategory).toBe('express');
+    expect(primary.vehicles[0].upcomingStopDelaySec).toBe(60);
+
+    const updates = normalizeTripUpdatesList({
+      entity: [
+        {
+          tripUpdate: {
+            trip: { tripId: 'T1' },
+            stopTimeUpdate: [{ stopId: 'S1', arrival: { delay: 60, time: String(nowSec + 300) } }],
+          },
+        },
+      ],
+    });
+    expect(updates).toHaveLength(1);
+    expect(updates[0].delaySeconds).toBe(60);
+
+    const failover = normalizeRestFailover(
+      {
+        feed_age_s: 20,
+        buses: [
+          {
+            bus: 'AP39Z0837',
+            lat: 16.81,
+            lon: 82.04,
+            bearing: 160,
+            speed_kmh: 42,
+            fix_age_s: 15,
+            status: 'IN_TRANSIT_TO',
+          },
+        ],
+      },
+      null,
+      null,
+      nowSec,
+    );
+    expect(failover.status.activeSource).toBe('failover');
+    expect(failover.vehicles[0].vehicleId).toBe('AP39Z0837');
+    expect(failover.vehicles[0].speedKmh).toBe(42);
   });
 });

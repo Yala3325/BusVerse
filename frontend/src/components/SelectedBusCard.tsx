@@ -24,6 +24,7 @@ interface SelectedBusCardProps {
   isSaved: boolean;
   isInterpolated?: boolean;
   isRoadMatched?: boolean;
+  usingCachedSnapshot?: boolean;
   onToggleFollow: () => void;
   onToggleSave: (bus: VehicleObservation) => void;
   onViewTransitExplorer?: () => void;
@@ -52,6 +53,7 @@ export function SelectedBusCard({
   isSaved,
   isInterpolated = false,
   isRoadMatched = false,
+  usingCachedSnapshot = false,
   onToggleFollow,
   onToggleSave,
   onViewTransitExplorer,
@@ -73,11 +75,16 @@ export function SelectedBusCard({
     bus.busCategory === 'unclassified' ? unknown : getCategoryLabel(language, bus.busCategory);
   const lastUpdateText = formatGpsTime(bus.observedAt, unknown);
 
+  const isOutdatedLocation =
+    bus.latitude !== null &&
+    bus.longitude !== null &&
+    (bus.freshness !== 'fresh' || usingCachedSnapshot);
+
   const freshnessBadge =
-    bus.freshness === 'fresh'
+    bus.freshness === 'fresh' && !usingCachedSnapshot
       ? { label: t(language, 'freshLabel'), cls: 'bg-emerald-50 dark:bg-emerald-500/15 text-[#16A34A] dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/40' }
-      : bus.freshness === 'stale'
-        ? { label: t(language, 'staleLabel'), cls: 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/40' }
+      : isOutdatedLocation
+        ? { label: t(language, 'lastKnownLocationTag'), cls: 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/40' }
         : { label: t(language, 'unavailableLabel'), cls: 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border-red-200 dark:border-red-500/40' };
 
   const stops = busRoute?.stops ?? [];
@@ -148,11 +155,13 @@ export function SelectedBusCard({
             <dd className="truncate font-medium text-bv-text">{lastUpdateText}</dd>
           </div>
           <span className="shrink-0 rounded border border-bv-border bg-bv-bg px-1.5 py-0.5 text-[10px] font-medium text-bv-muted">
-            {isInterpolated
-              ? t(language, 'interpolatedRouteTag')
-              : isRoadMatched
-                ? `${t(language, 'gpsReportedTag')} · ${t(language, 'roadMatchedTag')}`
-                : t(language, 'gpsReportedTag')}
+            {isOutdatedLocation
+              ? t(language, 'lastKnownLocationTag')
+              : isInterpolated
+                ? t(language, 'interpolatedRouteTag')
+                : isRoadMatched
+                  ? `${t(language, 'gpsReportedTag')} · ${t(language, 'roadMatchedTag')}`
+                  : t(language, 'gpsReportedTag')}
           </span>
         </div>
       </dl>

@@ -1,13 +1,14 @@
 import { AlertCircle, Bus, RefreshCw } from 'lucide-react';
 import type { ReactNode } from 'react';
+import type { ThemeMode } from '@/types/transit';
 import { BusVerseMark } from './BrandLogo';
 
-export function LoadingSkeleton({ label }: { label: string }) {
+export function LoadingSkeleton({ label, theme = 'light' }: { label: string; theme?: ThemeMode }) {
   return (
     <div className="flex flex-col justify-center space-y-3 p-5" role="status" aria-label={label}>
       <div className="flex items-center gap-2.5">
         <div className="animate-pulse">
-          <BusVerseMark size={28} />
+          <BusVerseMark variant={theme} size={28} />
         </div>
         <span className="text-xs font-medium text-bv-muted">{label}</span>
       </div>

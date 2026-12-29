@@ -1,7 +1,20 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
-      "source": "/((?!assets/|icons/|manifest\\.webmanifest|registerSW\\.js|sw\\.js|workbox-).*)",
+      "source": "/api/v1/:path*",
+      "destination": "https://busverse-api-wizq.onrender.com/api/v1/:path*"
+    },
+    {
+      "source": "/health",
+      "destination": "https://busverse-api-wizq.onrender.com/health"
+    },
+    {
+      "source": "/ready",
+      "destination": "https://busverse-api-wizq.onrender.com/ready"
+    },
+    {
+      "source": "/((?!api/|health$|ready$|assets/|icons/|manifest\\.webmanifest|registerSW\\.js|sw\\.js|workbox-).*)",
       "destination": "/index.html"
     }
   ],

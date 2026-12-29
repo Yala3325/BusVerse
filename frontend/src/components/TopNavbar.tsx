@@ -1,5 +1,12 @@
 import { Bookmark, Compass, Languages, Moon, Navigation, Radio, Route, Sun } from 'lucide-react';
-import type { FeedConnectionState, Language, NavTab, ThemeMode } from '@/types/transit';
+import type {
+  FeedConnectionState,
+  FeedStatus,
+  FrontendErrorKind,
+  Language,
+  NavTab,
+  ThemeMode,
+} from '@/types/transit';
 import { t } from '@/utils/i18n';
 import { BrandLogo } from './BrandLogo';
 import { FeedStatusBadge } from './FeedStatusBadge';
@@ -10,6 +17,10 @@ interface TopNavbarProps {
   activeTab: NavTab;
   connectionState: FeedConnectionState;
   liveCount: number | null;
+  feedStatus?: FeedStatus | null;
+  frontendErrorKind?: FrontendErrorKind | null;
+  nextReconnectInSec?: number | null;
+  onRetryFeed?: () => void;
   savedCount: number;
   onSelectTab: (tab: NavTab) => void;
   onToggleLanguage: () => void;
@@ -26,6 +37,10 @@ export function TopNavbar({
   activeTab,
   connectionState,
   liveCount,
+  feedStatus = null,
+  frontendErrorKind = null,
+  nextReconnectInSec = null,
+  onRetryFeed,
   savedCount,
   onSelectTab,
   onToggleLanguage,
@@ -82,6 +97,10 @@ export function TopNavbar({
           state={connectionState}
           language={language}
           liveCount={liveCount}
+          feedStatus={feedStatus}
+          frontendErrorKind={frontendErrorKind}
+          nextReconnectInSec={nextReconnectInSec}
+          onRetry={onRetryFeed}
           compact
         />
 

@@ -35,6 +35,7 @@ interface TransitExplorerPageProps {
   preselectedRoute: RouteDetail | null;
   isFollowing: boolean;
   isSaved: boolean;
+  usingCachedSnapshot?: boolean;
   onToggleFollow: () => void;
   onToggleSaveBus: (bus: VehicleObservation) => void;
   onToggleSaveRoute: (route: RouteSummary) => void;
@@ -83,6 +84,7 @@ export function TransitExplorerPage({
   preselectedRoute,
   isFollowing,
   isSaved,
+  usingCachedSnapshot = false,
   onToggleFollow,
   onToggleSaveBus,
   onToggleSaveRoute,
@@ -136,10 +138,10 @@ export function TransitExplorerPage({
                               : 'border-red-200 dark:border-red-500/40 bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300'
                         }`}
                       >
-                        {selectedBus.freshness === 'fresh'
+                        {selectedBus.freshness === 'fresh' && !usingCachedSnapshot
                           ? t(language, 'freshLabel')
-                          : selectedBus.freshness === 'stale'
-                            ? t(language, 'staleLabel')
+                          : selectedBus.latitude !== null && selectedBus.longitude !== null
+                            ? t(language, 'lastKnownLocationTag')
                             : t(language, 'unavailableLabel')}
                       </span>
                     </div>

@@ -62,6 +62,7 @@ interface RadarViewportProps {
   endpointMarkers?: EndpointMarkers | null;
   routeFitToken?: number;
   isFollowing: boolean;
+  usingCachedSnapshot?: boolean;
   feedErrorMessage: string | null;
   statusMessage: string | null;
   onSelectVehicle: (vehicleId: string) => void;
@@ -440,13 +441,14 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       endpointMarkers = null,
       routeFitToken = 0,
       isFollowing,
+      usingCachedSnapshot = false,
       feedErrorMessage,
       statusMessage,
       onSelectVehicle,
       onStopFollowing,
       onClearRouteOverlay,
       onClearFilters,
-      onRetryFeed,
+      onRetryFeed: _onRetryFeed,
       onOpenAttribution,
       onMotionFlagsChange,
     },
@@ -734,10 +736,15 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       };
     }, [vehicles, selectedVehicleId, viewportMoveToken]);
 
-    // Drive continuous road-constrained GeoJSON updates via requestAnimationFrame, pausing when hidden.
+    // Drive continuous road-constrained GeoJSON updates via requestAnimationFrame, pausing when hidden or cached.
     useEffect(() => {
       const engine = motionEngineRef.current;
-      const shouldAnimate = engine.ingest(vehicles, selectedVehicleId, routeOverlay);
+      const shouldAnimate = engine.ingest(
+        vehicles,
+        selectedVehicleId,
+        routeOverlay,
+        !usingCachedSnapshot,
+      );
       let rafId = 0;
       let lastFullPushMs = -Infinity;
       let lastRouteSplitMs = -Infinity;
@@ -920,7 +927,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         document.removeEventListener('visibilitychange', handleVisibility);
         if (rafId) window.cancelAnimationFrame(rafId);
       };
-    }, [vehicles, selectedVehicleId, routeOverlay, shapeRevision]);
+    }, [vehicles, selectedVehicleId, routeOverlay, shapeRevision, usingCachedSnapshot]);
 
     // Update cleared route overlay cleanly when routeOverlay resets to null
     useEffect(() => {
@@ -1049,7 +1056,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       >
         <div ref={containerRef} className="h-full w-full" />
 
-        {isLoading && !mapError && !feedErrorMessage && (
+        {isLoading && !mapError && (
           <div
             role="status"
             className="pointer-events-none absolute left-3 top-3 z-10 rounded-lg border border-bv-border bg-bv-surface px-3 py-1.5 text-xs font-medium text-bv-text shadow-sm"
@@ -1058,22 +1065,13 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
           </div>
         )}
 
-        {(mapError || feedErrorMessage) && (
+        {mapError && (
           <div className="absolute left-3 right-16 top-3 z-20 max-w-md space-y-2">
-            {mapError && (
-              <ErrorBanner
-                message={mapError}
-                retryLabel={t(language, 'retryAction')}
-                onRetry={() => setReloadToken((token) => token + 1)}
-              />
-            )}
-            {feedErrorMessage && (
-              <ErrorBanner
-                message={feedErrorMessage}
-                retryLabel={t(language, 'retryAction')}
-                onRetry={onRetryFeed}
-              />
-            )}
+            <ErrorBanner
+              message={mapError}
+              retryLabel={t(language, 'retryAction')}
+              onRetry={() => setReloadToken((token) => token + 1)}
+            />
           </div>
         )}
 

@@ -4,7 +4,26 @@ export type ViewMode = '2d' | '3d';
 export type NavTab = 'journey' | 'radar' | 'explorer' | 'nearby' | 'saved';
 
 export type GpsFreshness = 'fresh' | 'stale' | 'unavailable';
-export type FeedConnectionState = 'online' | 'degraded' | 'unavailable' | 'loading';
+export type FeedConnectionState =
+  | 'loading'
+  | 'online'
+  | 'reconnecting'
+  | 'degraded'
+  | 'unavailable';
+export type FeedSourceKind = 'primary' | 'failover' | 'cache' | 'none';
+export type CircuitState = 'closed' | 'open' | 'half_open';
+export type FrontendErrorKind =
+  | 'offline'
+  | 'timeout'
+  | 'http_403'
+  | 'http_404'
+  | 'http_429'
+  | 'http_500'
+  | 'http_503'
+  | 'payload_limit'
+  | 'server_error'
+  | 'network_error'
+  | 'invalid_payload';
 
 export type BusCategory =
   | 'pallevelugu'
@@ -19,7 +38,19 @@ export type BusCategory =
 
 export interface FeedStatus {
   state: 'online' | 'degraded' | 'unavailable';
+  provider?: string;
   sourceUrl: string;
+  activeSource?: FeedSourceKind;
+  usingCachedSnapshot?: boolean;
+  fetchedAt?: string;
+  latestFixAt?: string | null;
+  cacheTtlSeconds?: number;
+  cacheAgeSeconds?: number;
+  dataFreshness?: GpsFreshness;
+  consecutiveFailures?: number;
+  circuitState?: CircuitState;
+  retryInSeconds?: number | null;
+  lastErrorCode?: string | null;
   lastCheckedAt: string;
   lastSuccessAt: string | null;
   reportedVehicleCount: number | null;
@@ -27,6 +58,7 @@ export interface FeedStatus {
   staleVehicleCount: number;
   unavailableVehicleCount: number;
   newestFixAgeSeconds: number | null;
+  payloadBytes?: number;
   message: string | null;
 }
 
