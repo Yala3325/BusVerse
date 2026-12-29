@@ -70,22 +70,3 @@ def trip_detail(trip_id: str) -> RouteDetailResponse:
     if detail is None:
         raise HTTPException(status_code=404, detail="Trip not found or GTFS dataset not imported.")
     return detail
-
-
-@router.get("/shapes/batch", response_model=BatchShapesResponse)
-def batch_shapes_get(
-    trip_ids: str = Query(default="", description="Comma-separated GTFS trip IDs"),
-    route_ids: str = Query(default="", description="Comma-separated GTFS route IDs"),
-) -> BatchShapesResponse:
-    """Return cached GTFS polylines for visible moving buses via GET (cacheable, no preflight)."""
-    trips = [x.strip() for x in trip_ids.split(",") if x.strip()]
-    routes = [x.strip() for x in route_ids.split(",") if x.strip()]
-    by_trip, by_route = get_batch_shapes(trips, routes)
-    return BatchShapesResponse(byTrip=by_trip, byRoute=by_route)
-
-
-@router.post("/shapes/batch", response_model=BatchShapesResponse)
-def batch_shapes(payload: BatchShapesRequest) -> BatchShapesResponse:
-    """Return cached GTFS polylines for visible moving buses in one round trip."""
-    by_trip, by_route = get_batch_shapes(payload.tripIds, payload.routeIds)
-    return BatchShapesResponse(byTrip=by_trip, byRoute=by_route)

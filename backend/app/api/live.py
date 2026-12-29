@@ -1,12 +1,25 @@
 """Live APSRTC telemetry endpoints backed by ephemeral TTL caching and GTFS enrichment."""
 
+import asyncio
+
 from fastapi import APIRouter, Query
 
-from app.models.live import FeedStatusResponse, GpsFreshness, VehicleObservation, VehiclesResponse
+from app.core.config import settings
+from app.models.live import (
+    FeedHealthReport,
+    FeedStatusResponse,
+    GpsFreshness,
+    TripUpdatesResponse,
+    VehicleObservation,
+    VehiclesResponse,
+)
 from app.services.feed_poller import feed_cache
 from app.services.gtfs_queries import enrich_live_vehicle_metadata, lookup_scheduled_arrivals
 
 router = APIRouter(prefix="/api/v1", tags=["live"])
+
+_ENRICHED_CACHE_KEY: tuple[str, str | None, str, int, str] | None = None
+_ENRICHED_CACHE_LIST: list[VehicleObservation] = []
 
 
 def enrich_with_gtfs(vehicles: list[VehicleObservation]) -> list[VehicleObservation]:
@@ -60,10 +73,22 @@ def enrich_with_gtfs(vehicles: list[VehicleObservation]) -> list[VehicleObservat
 
 
 @router.get("/status", response_model=FeedStatusResponse)
-async def get_feed_status() -> FeedStatusResponse:
+async def get_feed_status(force_refresh: bool = Query(default=False)) -> FeedStatusResponse:
     """Return live GPS feed health and freshness counters."""
-    snapshot = await feed_cache.get_live_vehicles()
+    snapshot = await feed_cache.get_live_vehicles(force_refresh=force_refresh)
     return snapshot.status
+
+
+@router.get("/feed/health", response_model=FeedHealthReport)
+async def get_feed_health() -> FeedHealthReport:
+    """Return operational metrics, failover counts, and circuit breaker state."""
+    return await feed_cache.get_health_report()
+
+
+@router.get("/trip-updates", response_model=TripUpdatesResponse)
+async def get_trip_updates(limit: int = Query(default=500, ge=1, le=2000)) -> TripUpdatesResponse:
+    """Return cached normalized APSRTC trip arrival updates and delay estimates."""
+    return await feed_cache.get_trip_updates_summary(limit=limit)
 
 
 @router.get("/vehicles", response_model=VehiclesResponse)
@@ -71,12 +96,37 @@ async def get_live_vehicles(
     freshness: GpsFreshness | None = Query(
         default=None, description="Optional GPS freshness filter"
     ),
+    force_refresh: bool = Query(default=False, description="Bypass TTL/cooldown for immediate reconnect"),
 ) -> VehiclesResponse:
-    """Return cached normalized APSRTC vehicle positions enriched with GTFS stop/route names."""
-    snapshot = await feed_cache.get_live_vehicles()
-    base_list = (
-        snapshot.vehicles
-        if freshness is None
-        else [veh for veh in snapshot.vehicles if veh.freshness == freshness]
+    """Return cached normalized APSRTC vehicle positions enriched cleanly once per snapshot."""
+    global _ENRICHED_CACHE_KEY, _ENRICHED_CACHE_LIST
+
+    snapshot = await feed_cache.get_live_vehicles(force_refresh=force_refresh)
+    first_id = snapshot.vehicles[0].vehicleId if snapshot.vehicles else ""
+    cache_key = (
+        settings.database_url,
+        snapshot.status.lastSuccessAt,
+        snapshot.status.sourceUrl,
+        len(snapshot.vehicles),
+        first_id,
     )
-    return VehiclesResponse(status=snapshot.status, vehicles=enrich_with_gtfs(base_list))
+
+    if _ENRICHED_CACHE_KEY == cache_key and len(_ENRICHED_CACHE_LIST) == len(snapshot.vehicles):
+        # Preserve dynamic freshness transitions on cached vehicles without re-querying SQLite.
+        enriched_all = [
+            cached_v.model_copy(update={"freshness": raw_v.freshness})
+            if cached_v.freshness != raw_v.freshness
+            else cached_v
+            for cached_v, raw_v in zip(_ENRICHED_CACHE_LIST, snapshot.vehicles)
+        ]
+    else:
+        enriched_all = await asyncio.to_thread(enrich_with_gtfs, snapshot.vehicles)
+        _ENRICHED_CACHE_KEY = cache_key
+        _ENRICHED_CACHE_LIST = enriched_all
+
+    base_list = (
+        enriched_all
+        if freshness is None
+        else [veh for veh in enriched_all if veh.freshness == freshness]
+    )
+    return VehiclesResponse(status=snapshot.status, vehicles=base_list)

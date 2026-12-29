@@ -1,4 +1,4 @@
-"""Pydantic models for normalized APSRTC live GPS telemetry and feed health."""
+"""Pydantic models for normalized APSRTC live GPS telemetry and fault-tolerant feed health."""
 
 from typing import Literal
 
@@ -6,6 +6,8 @@ from pydantic import BaseModel
 
 GpsFreshness = Literal["fresh", "stale", "unavailable"]
 FeedState = Literal["online", "degraded", "unavailable"]
+FeedSourceKind = Literal["primary", "failover", "cache", "none"]
+CircuitState = Literal["closed", "open", "half_open"]
 EtaSource = Literal["official_schedule", "provider_estimate", "ml_prediction"]
 BusCategory = Literal[
     "pallevelugu",
@@ -25,6 +27,12 @@ class FeedStatusResponse(BaseModel):
 
     state: FeedState
     sourceUrl: str
+    activeSource: FeedSourceKind = "none"
+    usingCachedSnapshot: bool = False
+    consecutiveFailures: int = 0
+    circuitState: CircuitState = "closed"
+    retryInSeconds: int | None = None
+    lastErrorCode: str | None = None
     lastCheckedAt: str
     lastSuccessAt: str | None
     reportedVehicleCount: int | None
@@ -33,6 +41,24 @@ class FeedStatusResponse(BaseModel):
     unavailableVehicleCount: int
     newestFixAgeSeconds: int | None
     message: str | None
+
+
+class FeedHealthReport(BaseModel):
+    """Operational telemetry for the centralized APSRTC feed manager."""
+
+    status: FeedStatusResponse
+    primaryUrl: str
+    fallbackUrl: str | None
+    pollIntervalSeconds: int
+    totalPolls: int
+    successfulPolls: int
+    failedPolls: int
+    failoverActivations: int
+    validationRejections: int
+    preservedCacheHits: int
+    lastLatencyMs: int | None
+    lastRecoveryAt: str | None
+    hasPreservedSnapshot: bool
 
 
 class VehicleObservation(BaseModel):
@@ -73,3 +99,22 @@ class VehiclesResponse(BaseModel):
 
     status: FeedStatusResponse
     vehicles: list[VehicleObservation]
+
+
+class TripUpdateItem(BaseModel):
+    """Normalized GTFS-RT arrival prediction and delay record."""
+
+    tripId: str | None
+    vehicleId: str | None
+    upcomingStopId: str | None
+    delaySeconds: int | None
+    etaAt: str | None
+
+
+class TripUpdatesResponse(BaseModel):
+    """Cached APSRTC trip-updates response with feed status."""
+
+    status: FeedStatusResponse
+    count: int
+    updates: list[TripUpdateItem]
+

@@ -487,22 +487,25 @@ def lookup_scheduled_arrivals(
 
     engine = create_gtfs_engine(db_path)
     scheduled_map: dict[tuple[str, str], str] = {}
+    unique_trips = sorted(trip_ids)
     with engine.connect() as conn:
-        rows = conn.execute(
-            select(
-                gtfs_stop_times.c.trip_id,
-                gtfs_stop_times.c.stop_id,
-                gtfs_stop_times.c.arrival_time,
-                gtfs_stop_times.c.departure_time,
-            ).where(
-                gtfs_stop_times.c.trip_id.in_(trip_ids)
-                & gtfs_stop_times.c.stop_id.in_(stop_ids)
-            )
-        ).all()
-        for r in rows:
-            val = r.arrival_time or r.departure_time
-            if val:
-                scheduled_map[(r.trip_id, r.stop_id)] = val
+        for i in range(0, len(unique_trips), 300):
+            trip_chunk = unique_trips[i : i + 300]
+            rows = conn.execute(
+                select(
+                    gtfs_stop_times.c.trip_id,
+                    gtfs_stop_times.c.stop_id,
+                    gtfs_stop_times.c.arrival_time,
+                    gtfs_stop_times.c.departure_time,
+                ).where(
+                    gtfs_stop_times.c.trip_id.in_(trip_chunk)
+                    & gtfs_stop_times.c.stop_id.in_(stop_ids)
+                )
+            ).all()
+            for r in rows:
+                val = r.arrival_time or r.departure_time
+                if val:
+                    scheduled_map[(r.trip_id, r.stop_id)] = val
     return scheduled_map
 
 
