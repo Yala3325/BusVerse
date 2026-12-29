@@ -1,4 +1,5 @@
 import { MotionConfig } from 'framer-motion';
+import { ArrowLeft } from 'lucide-react';
 import {
   Component,
   type ReactNode,
@@ -12,14 +13,26 @@ import {
 import { AttributionModal } from '@/components/AttributionModal';
 import { JourneyFinderPage } from '@/components/JourneyFinderPage';
 import { LiveRadarPage } from '@/components/LiveRadarPage';
-import { MobileBottomNav } from '@/components/MobileBottomNav';
 import type { RadarViewportHandle } from '@/components/RadarViewport';
 import { LoadingSkeleton } from '@/components/StateViews';
 import { TopNavbar } from '@/components/TopNavbar';
 import { TransitExplorerPage } from '@/components/TransitExplorerPage';
 import { WorkspacePanels } from '@/components/WorkspacePanels';
+import { MobileBusDetailsPage } from '@/components/mobile/MobileBusDetailsPage';
+import { MobileHeader } from '@/components/mobile/MobileHeader';
+import {
+  MobileJourneySearchPage,
+  type MobileSearchDraft,
+} from '@/components/mobile/MobileJourneySearchPage';
+import { MobileLiveMapPage } from '@/components/mobile/MobileLiveMapPage';
+import { MobileSearchResultsPage } from '@/components/mobile/MobileSearchResultsPage';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useLiveVehicles } from '@/hooks/useLiveVehicles';
+import {
+  getAsiaKolkataTodayIso,
+  useIsDesktop,
+  useMobileRouter,
+} from '@/hooks/useMobileRouter';
 import { useSavedItems } from '@/hooks/useSavedItems';
 import { useTheme } from '@/hooks/useTheme';
 import { fetchDelayPrediction } from '@/services/predictApi';
@@ -27,6 +40,7 @@ import { fetchRouteDetail, fetchTripDetail } from '@/services/routesApi';
 import type {
   BusCategory,
   DelayPrediction,
+  JourneyLeg,
   NavTab,
   RouteDetail,
   RouteSummary,
@@ -58,12 +72,13 @@ class Scene3DErrorBoundary extends Component<
 
 /**
  * BusVerse Application Root:
- * - Compact TopNavbar with new orbital-pin BusVerse brand, 5 workspaces, EN/TE, and Light/Dark theme
- * - Default Journey Finder landing page (40% verified services list + 60% live MapLibre map)
- * - Live Radar, Transit Explorer, Nearby Stops, Saved Routes, and lazy 3D Coach view
- * - Mobile-first (360px+) layout with MobileBottomNav (Home | Live | Nearby | Saved)
+ * - Desktop (>=1024px): Preserved TopNavbar, Journey Finder split layout, Live Radar, Transit Explorer, Nearby, Saved, and 3D Coach.
+ * - Mobile (<1024px): Pixel-aligned 4-page mobile website (/, /results, /live, /bus/:id) with #031B2B MobileHeader + Hamburger drawer,
+ *   map-free homepage (/), History API navigation, and zero bottom navigation bar.
  */
 export function App() {
+  const isDesktop = useIsDesktop();
+  const { route: mobileRoute, navigate: mobileNavigate, goBack: mobileGoBack } = useMobileRouter();
   const [theme, toggleTheme] = useTheme();
   const [language, toggleLanguage] = useLanguage();
   const { items: savedItems, removeItem, toggleItem } = useSavedItems();
@@ -94,6 +109,48 @@ export function App() {
   const [preselectedRoute, setPreselectedRoute] = useState<RouteDetail | null>(null);
   const [delayPrediction, setDelayPrediction] = useState<DelayPrediction | null>(null);
 
+  // Preserved mobile search draft across Back / Edit search navigation
+  const [mobileDraft, setMobileDraft] = useState<MobileSearchDraft>(() => {
+    const p = mobileRoute.params;
+    return {
+      fromQuery: p.get('fromName') ?? p.get('from') ?? '',
+      toQuery: p.get('toName') ?? p.get('to') ?? '',
+      fromStop: null,
+      toStop: null,
+      journeyDate: p.get('date') || getAsiaKolkataTodayIso(),
+    };
+  });
+
+  // Synchronize direct URL refreshes (/bus/:id, /live?bus=..., /live?route=...) cleanly
+  useEffect(() => {
+    if (isDesktop) return;
+    if (mobileRoute.busId) {
+      setSelectedVehicleId(mobileRoute.busId);
+    }
+    const routeParam = mobileRoute.params.get('route');
+    if (mobileRoute.page === 'live' && routeParam && !routeOverlay) {
+      void fetchRouteDetail(routeParam)
+        .then((detail) => {
+          setRouteOverlay(detail);
+          setRouteFitToken((n) => n + 1);
+        })
+        .catch(() => {});
+    }
+    if (mobileRoute.page === 'results') {
+      const f = mobileRoute.params.get('fromName') ?? mobileRoute.params.get('from');
+      const tDest = mobileRoute.params.get('toName') ?? mobileRoute.params.get('to');
+      const d = mobileRoute.params.get('date');
+      if (f || tDest || d) {
+        setMobileDraft((prev) => ({
+          ...prev,
+          fromQuery: f ?? prev.fromQuery,
+          toQuery: tDest ?? prev.toQuery,
+          journeyDate: d || prev.journeyDate || getAsiaKolkataTodayIso(),
+        }));
+      }
+    }
+  }, [isDesktop, mobileRoute.fullPath]);
+
   const filteredVehicles = useMemo(
     () =>
       filterVehicles(vehicles, {
@@ -109,9 +166,9 @@ export function App() {
     [vehicles, selectedVehicleId],
   );
 
-  // Fetch gated ML delay prediction when a bus is selected or receives a new observation.
+  // Fetch gated ML delay prediction when a bus is selected on desktop.
   useEffect(() => {
-    if (!selectedBus) {
+    if (!selectedBus || !isDesktop) {
       setDelayPrediction(null);
       return;
     }
@@ -122,7 +179,7 @@ export function App() {
       }
     });
     return () => controller.abort();
-  }, [selectedBus?.vehicleId, selectedBus?.observedAt]);
+  }, [selectedBus?.vehicleId, selectedBus?.observedAt, isDesktop]);
 
   // Automatically fetch verified GTFS trip/route geometry + stops when selecting a bus.
   const fitOnLoadVehicleRef = useRef<string | null>(null);
@@ -206,15 +263,23 @@ export function App() {
       setPreselectedRoute(detail);
       setRouteOverlay(detail);
       setRouteFitToken((n) => n + 1);
-      setActiveTab('radar');
+      if (isDesktop) {
+        setActiveTab('radar');
+      } else {
+        mobileNavigate(`/live?route=${encodeURIComponent(route.routeId)}`);
+      }
     } catch {
-      setActiveTab('explorer');
+      if (isDesktop) setActiveTab('explorer');
     }
   };
 
   const handleSelectStop = (stop: StopSummary) => {
     setCoach3DOpen(false);
-    setActiveTab('radar');
+    if (isDesktop) {
+      setActiveTab('radar');
+    } else if (mobileRoute.page !== 'live') {
+      mobileNavigate('/live');
+    }
     window.setTimeout(() => {
       mapRef.current?.flyToLocation(stop.longitude, stop.latitude, 14);
     }, 80);
@@ -327,19 +392,40 @@ export function App() {
     }
   };
 
+  const handleMobileTrackLeg = (leg: JourneyLeg) => {
+    if (leg.liveVehicleId) {
+      handleTrackLiveJourneyBus(leg.liveVehicleId, leg.tripId, leg.routeId);
+      mobileNavigate(`/live?bus=${encodeURIComponent(leg.liveVehicleId)}`);
+      return;
+    }
+    void handleViewJourneyRoute(leg.tripId, leg.routeId);
+    const routeParam = leg.routeId ? `?route=${encodeURIComponent(leg.routeId)}` : '';
+    mobileNavigate(`/live${routeParam}`);
+  };
+
   const handleSelectSavedItem = (item: SavedItem) => {
     if (item.kind === 'bus' && item.id.startsWith('bus:')) {
       const id = item.id.slice(4);
-      setActiveTab('radar');
-      handleSelectBusById(id);
+      if (isDesktop) {
+        setActiveTab('radar');
+        handleSelectBusById(id);
+      } else {
+        handleSelectBusById(id);
+        mobileNavigate(`/live?bus=${encodeURIComponent(id)}`);
+      }
     } else if (item.kind === 'route' && item.id.startsWith('route:')) {
-      void fetchRouteDetail(item.id.slice(6)).then((detail) => {
+      const rid = item.id.slice(6);
+      void fetchRouteDetail(rid).then((detail) => {
         setSelectedVehicleId(null);
         setSelectedBusRoute(null);
         setPreselectedRoute(detail);
         setRouteOverlay(detail);
         setRouteFitToken((n) => n + 1);
-        setActiveTab('radar');
+        if (isDesktop) {
+          setActiveTab('radar');
+        } else {
+          mobileNavigate(`/live?route=${encodeURIComponent(rid)}`);
+        }
       });
     }
   };
@@ -361,6 +447,205 @@ export function App() {
     connectionState === 'degraded' ||
     connectionState === 'reconnecting';
 
+  // Mobile (<1024px) Dedicated 4-Page Flow (No Bottom Nav, No Map on /)
+  if (!isDesktop) {
+    const mobileFromId =
+      mobileRoute.params.get('from') ??
+      mobileDraft.fromStop?.stopId ??
+      mobileDraft.fromQuery;
+    const mobileToId =
+      mobileRoute.params.get('to') ??
+      mobileDraft.toStop?.stopId ??
+      mobileDraft.toQuery;
+    const mobileFromName =
+      mobileRoute.params.get('fromName') ??
+      mobileDraft.fromStop?.stopName ??
+      mobileDraft.fromQuery;
+    const mobileToName =
+      mobileRoute.params.get('toName') ??
+      mobileDraft.toStop?.stopName ??
+      mobileDraft.toQuery;
+    const mobileDate =
+      mobileRoute.params.get('date') ||
+      mobileDraft.journeyDate ||
+      getAsiaKolkataTodayIso();
+
+    return (
+      <MotionConfig reducedMotion="user">
+        <div className="min-h-dvh w-full bg-[#F8FAFC] text-[#0B1534]">
+          <MobileHeader
+            language={language}
+            activePage={mobileRoute.page}
+            savedCount={savedItems.length}
+            onNavigate={(to) => mobileNavigate(to)}
+            onToggleLanguage={toggleLanguage}
+          />
+
+          <main className="w-full">
+            {mobileRoute.page === 'home' && (
+              <MobileJourneySearchPage
+                language={language}
+                draft={mobileDraft}
+                onUpdateDraft={setMobileDraft}
+                onSubmitSearch={(resolved) => {
+                  const qs = new URLSearchParams({
+                    from: resolved.fromStop?.stopId ?? resolved.fromQuery,
+                    to: resolved.toStop?.stopId ?? resolved.toQuery,
+                    fromName: resolved.fromStop?.stopName ?? resolved.fromQuery,
+                    toName: resolved.toStop?.stopName ?? resolved.toQuery,
+                    date: resolved.journeyDate,
+                  });
+                  mobileNavigate(`/results?${qs.toString()}`);
+                }}
+                onOpenLiveMap={() => mobileNavigate('/live')}
+                onOpenNearbyStops={() => mobileNavigate('/nearby')}
+              />
+            )}
+
+            {mobileRoute.page === 'results' && (
+              <MobileSearchResultsPage
+                language={language}
+                fromStopId={mobileFromId}
+                toStopId={mobileToId}
+                fromName={mobileFromName}
+                toName={mobileToName}
+                journeyDate={mobileDate}
+                vehicles={vehicles}
+                onBack={() => mobileGoBack('/')}
+                onEditSearch={() => mobileNavigate('/')}
+                onTrackBus={handleMobileTrackLeg}
+                onOpenBusDetails={(busId, leg) => {
+                  if (leg) {
+                    handleTrackLiveJourneyBus(busId, leg.tripId, leg.routeId);
+                  } else {
+                    handleSelectBusById(busId);
+                  }
+                  mobileNavigate(`/bus/${encodeURIComponent(busId)}`);
+                }}
+              />
+            )}
+
+            {mobileRoute.page === 'live' && (
+              <MobileLiveMapPage
+                language={language}
+                connectionState={connectionState}
+                feedStatus={feedStatus}
+                frontendErrorKind={frontendErrorKind}
+                nextReconnectInSec={nextReconnectInSec}
+                searchQuery={searchQuery}
+                vehicles={vehicles}
+                filteredVehicles={filteredVehicles}
+                selectedBus={selectedBus}
+                routeOverlay={routeOverlay}
+                routeFitToken={routeFitToken}
+                isFollowing={isFollowing}
+                usingCachedSnapshot={usingCachedSnapshot}
+                statusMessage={mapHint}
+                mapRef={mapRef}
+                onSearchChange={setSearchQuery}
+                onSelectBus={handleSelectBus}
+                onSelectBusById={handleSelectBusById}
+                onSelectRoute={(r) => void handleSelectRoute(r)}
+                onSelectStop={handleSelectStop}
+                onLocate={handleLocate}
+                onStopFollowing={() => setIsFollowing(false)}
+                onToggleFollow={() => setIsFollowing((prev) => !prev)}
+                onClearRouteOverlay={handleClearRouteOverlay}
+                onClearFilters={clearAllFilters}
+                onRetryFeed={() => void refreshNow()}
+                onOpenAttribution={() => setAttributionOpen(true)}
+                onOpenBusDetails={(busId) =>
+                  mobileNavigate(`/bus/${encodeURIComponent(busId)}`)
+                }
+              />
+            )}
+
+            {mobileRoute.page === 'bus' && (
+              <MobileBusDetailsPage
+                language={language}
+                busId={mobileRoute.busId ?? selectedVehicleId ?? ''}
+                bus={selectedBus}
+                busRoute={selectedBusRoute}
+                isSaved={isSelectedBusSaved}
+                isFollowing={isFollowing}
+                usingCachedSnapshot={usingCachedSnapshot}
+                onBack={() => mobileGoBack('/live')}
+                onToggleSaveBus={handleToggleSaveBus}
+                onFollowOnLiveMap={(bus) => {
+                  fitOnLoadVehicleRef.current = bus.vehicleId;
+                  setSelectedVehicleId(bus.vehicleId);
+                  setIsFollowing(true);
+                  mobileNavigate(`/live?bus=${encodeURIComponent(bus.vehicleId)}`);
+                }}
+                onViewRouteMap={(bus) => {
+                  setSelectedVehicleId(bus.vehicleId);
+                  setIsFollowing(false);
+                  mobileNavigate(`/live?bus=${encodeURIComponent(bus.vehicleId)}`);
+                }}
+              />
+            )}
+
+            {(mobileRoute.page === 'nearby' || mobileRoute.page === 'saved') && (
+              <div className="min-h-[calc(100dvh-56px)] bg-[#F8FAFC]">
+                <div className="flex items-center gap-2 border-b border-[#CBD5E1] bg-white px-3.5 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => mobileGoBack('/')}
+                    aria-label="Back"
+                    className="flex h-11 w-11 items-center justify-center rounded-lg text-[#0B1534]"
+                  >
+                    <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                  <h1 className="text-base font-bold text-[#0B1534]">
+                    {mobileRoute.page === 'nearby'
+                      ? t(language, 'navNearby')
+                      : t(language, 'navSaved')}
+                  </h1>
+                </div>
+                <WorkspacePanels
+                  language={language}
+                  idPrefix="mobile-page"
+                  activeTab={mobileRoute.page === 'nearby' ? 'nearby' : 'saved'}
+                  vehicles={vehicles}
+                  savedItems={savedItems}
+                  preselectedRoute={preselectedRoute}
+                  onRemoveSaved={removeItem}
+                  onToggleSaveRoute={handleToggleSaveRoute}
+                  onShowRouteOnMap={(detail) => {
+                    setRouteOverlay(detail);
+                    setRouteFitToken((n) => n + 1);
+                    mobileNavigate(`/live?route=${encodeURIComponent(detail.route.routeId)}`);
+                  }}
+                  onClearPreselectedRoute={() => setPreselectedRoute(null)}
+                  onSelectNearbyBus={(vid) => {
+                    handleSelectBusById(vid);
+                    mobileNavigate(`/live?bus=${encodeURIComponent(vid)}`);
+                  }}
+                  onSelectJourneyRoute={(tripId, routeId) => {
+                    void handleViewJourneyRoute(tripId, routeId);
+                    mobileNavigate(`/live?route=${encodeURIComponent(routeId)}`);
+                  }}
+                  onTrackLiveBus={(vid, tripId, routeId) => {
+                    handleTrackLiveJourneyBus(vid, tripId, routeId);
+                    mobileNavigate(`/live?bus=${encodeURIComponent(vid)}`);
+                  }}
+                  onSelectSavedItem={handleSelectSavedItem}
+                />
+              </div>
+            )}
+          </main>
+
+          <AttributionModal
+            language={language}
+            isOpen={attributionOpen}
+            onClose={() => setAttributionOpen(false)}
+          />
+        </div>
+      </MotionConfig>
+    );
+  }
+
+  // Desktop (>=1024px) Experience — Preserved Intact
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex h-dvh w-full flex-col overflow-hidden bg-bv-bg text-bv-text">
@@ -383,7 +668,7 @@ export function App() {
           onToggleTheme={toggleTheme}
         />
 
-        <main className="relative flex flex-1 flex-col min-h-0 overflow-hidden pb-14 lg:pb-0">
+        <main className="relative flex flex-1 flex-col min-h-0 overflow-hidden">
           {coach3DOpen ? (
             <Scene3DErrorBoundary
               onError={() => {
@@ -552,15 +837,6 @@ export function App() {
             />
           )}
         </main>
-
-        <MobileBottomNav
-          language={language}
-          activeTab={activeTab}
-          onSelectTab={(tab) => {
-            setCoach3DOpen(false);
-            setActiveTab(tab);
-          }}
-        />
 
         <AttributionModal
           language={language}

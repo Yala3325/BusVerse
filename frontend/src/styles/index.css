@@ -28,11 +28,21 @@ html.dark {
 
 body {
   margin: 0;
-  min-width: 360px;
+  min-width: 320px;
+  overflow-x: hidden;
   background-color: var(--bv-bg-primary);
   color: var(--bv-text-main);
   font-family: 'Inter', 'Noto Sans Telugu', system-ui, -apple-system, sans-serif;
   font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1023px) {
+  :root:not(.dark) {
+    --bv-bg-primary: #F8FAFC;
+    --bv-text-main: #0B1534;
+    --bv-text-muted: #475569;
+    --bv-border: #CBD5E1;
+  }
 }
 
 .no-scrollbar::-webkit-scrollbar {

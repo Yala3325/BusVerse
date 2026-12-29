@@ -60,6 +60,7 @@ interface RadarViewportProps {
   selectedVehicleId: string | null;
   routeOverlay: RouteDetail | null;
   endpointMarkers?: EndpointMarkers | null;
+  endpointPalette?: 'default' | 'mobile';
   routeFitToken?: number;
   isFollowing: boolean;
   usingCachedSnapshot?: boolean;
@@ -439,6 +440,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       selectedVehicleId,
       routeOverlay,
       endpointMarkers = null,
+      endpointPalette = 'default',
       routeFitToken = 0,
       isFollowing,
       usingCachedSnapshot = false,
@@ -1015,21 +1017,24 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         return el;
       };
 
+      const originColor = endpointPalette === 'mobile' ? '#0645E8' : '#16A34A';
+      const destColor = endpointPalette === 'mobile' ? '#FF7900' : '#071827';
+
       originMarkerRef.current = new maplibregl.Marker({
-        element: makePin('From', '#16A34A', effectiveEndpoints.origin.label),
+        element: makePin('From', originColor, effectiveEndpoints.origin.label),
       })
         .setLngLat([effectiveEndpoints.origin.longitude, effectiveEndpoints.origin.latitude])
         .addTo(map);
 
       destMarkerRef.current = new maplibregl.Marker({
-        element: makePin('To', '#071827', effectiveEndpoints.destination.label),
+        element: makePin('To', destColor, effectiveEndpoints.destination.label),
       })
         .setLngLat([
           effectiveEndpoints.destination.longitude,
           effectiveEndpoints.destination.latitude,
         ])
         .addTo(map);
-    }, [endpointMarkers, routeOverlay]);
+    }, [endpointMarkers, routeOverlay, endpointPalette]);
 
     useEffect(() => {
       const map = mapRef.current;
@@ -1140,3 +1145,5 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
     );
   },
 );
+
+export default RadarViewport;

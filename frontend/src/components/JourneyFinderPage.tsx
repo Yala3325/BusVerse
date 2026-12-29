@@ -8,7 +8,7 @@ import {
   Radio,
   Search,
 } from 'lucide-react';
-import { type RefObject, useEffect, useMemo, useState } from 'react';
+import { type RefObject, Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { fetchJourneyOptions, searchStops } from '@/services/journeyApi';
 import type {
   BusCategory,
@@ -24,9 +24,11 @@ import type {
 } from '@/types/transit';
 import { getCategoryLabel, t } from '@/utils/i18n';
 import { MapControls } from './MapControls';
-import { RadarViewport, type RadarViewportHandle } from './RadarViewport';
+import type { RadarViewportHandle } from './RadarViewport';
 import { SelectedBusCard } from './SelectedBusCard';
 import { EmptyState, ErrorBanner, LoadingSkeleton } from './StateViews';
+
+const RadarViewport = lazy(() => import('./RadarViewport'));
 
 type JourneySortKey = 'earliest' | 'duration' | 'category';
 
@@ -624,32 +626,34 @@ export function JourneyFinderPage({
           aria-label={t(language, 'mapStageTitle')}
           className="relative h-[340px] shrink-0 lg:h-full lg:flex-1 lg:min-h-0"
         >
-          <RadarViewport
-            ref={mapRef}
-            language={language}
-            theme={theme}
-            viewMode={viewMode}
-            vehicles={mapVehicles}
-            totalUnfilteredCount={vehicles.length}
-            selectedVehicleId={selectedBus?.vehicleId ?? null}
-            routeOverlay={routeOverlay}
-            endpointMarkers={endpointMarkers}
-            routeFitToken={routeFitToken}
-            isFollowing={isFollowing}
-            usingCachedSnapshot={usingCachedSnapshot}
-            feedErrorMessage={feedErrorMessage}
-            statusMessage={statusMessage}
-            onSelectVehicle={onSelectBusById}
-            onStopFollowing={onStopFollowing}
-            onClearRouteOverlay={() => {
-              setFocusedRouteId(null);
-              onClearRouteOverlay();
-            }}
-            onClearFilters={() => setFocusedRouteId(null)}
-            onRetryFeed={onRetryFeed}
-            onOpenAttribution={onOpenAttribution}
-            onMotionFlagsChange={setMotionFlags}
-          />
+          <Suspense fallback={<LoadingSkeleton label={t(language, 'mapLoading')} theme={theme} />}>
+            <RadarViewport
+              ref={mapRef}
+              language={language}
+              theme={theme}
+              viewMode={viewMode}
+              vehicles={mapVehicles}
+              totalUnfilteredCount={vehicles.length}
+              selectedVehicleId={selectedBus?.vehicleId ?? null}
+              routeOverlay={routeOverlay}
+              endpointMarkers={endpointMarkers}
+              routeFitToken={routeFitToken}
+              isFollowing={isFollowing}
+              usingCachedSnapshot={usingCachedSnapshot}
+              feedErrorMessage={feedErrorMessage}
+              statusMessage={statusMessage}
+              onSelectVehicle={onSelectBusById}
+              onStopFollowing={onStopFollowing}
+              onClearRouteOverlay={() => {
+                setFocusedRouteId(null);
+                onClearRouteOverlay();
+              }}
+              onClearFilters={() => setFocusedRouteId(null)}
+              onRetryFeed={onRetryFeed}
+              onOpenAttribution={onOpenAttribution}
+              onMotionFlagsChange={setMotionFlags}
+            />
+          </Suspense>
 
           <div className="absolute right-3 top-3 z-20">
             <MapControls

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { reevaluateSnapshotFreshness } from '@/hooks/useLiveVehicles';
+import { getAsiaKolkataTodayIso, parseMobileLocation } from '@/hooks/useMobileRouter';
 import { checkVercelLiveHealth, fetchLiveVehicles } from '@/services/liveApi';
 import type { VehicleObservation } from '@/types/transit';
 import {
@@ -425,5 +426,16 @@ describe('BusVerse core frontend utilities', () => {
     expect(failover.status.activeSource).toBe('failover');
     expect(failover.vehicles[0].vehicleId).toBe('AP39Z0837');
     expect(failover.vehicles[0].speedKmh).toBe(42);
+  });
+
+  it('parses mobile website routes (/ , /results, /live, /bus/:id) and IST date cleanly', () => {
+    expect(parseMobileLocation('/', '').page).toBe('home');
+    const results = parseMobileLocation('/results', '?from=6021&to=6361&date=2026-12-29');
+    expect(results.page).toBe('results');
+    expect(results.params.get('from')).toBe('6021');
+    expect(parseMobileLocation('/live', '?bus=V_123').busId).toBe('V_123');
+    expect(parseMobileLocation('/bus/AP39Z0824', '').page).toBe('bus');
+    expect(parseMobileLocation('/bus/AP39Z0824', '').busId).toBe('AP39Z0824');
+    expect(getAsiaKolkataTodayIso()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });

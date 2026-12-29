@@ -1,5 +1,5 @@
 import { Bus, ChevronLeft, ChevronRight } from 'lucide-react';
-import { type RefObject, useMemo, useState } from 'react';
+import { type RefObject, Suspense, lazy, useMemo, useState } from 'react';
 import type {
   BusCategory,
   DelayPrediction,
@@ -17,10 +17,12 @@ import type { FreshnessFilter } from '@/utils/vehicleFilters';
 import { MapControls } from './MapControls';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { MobileFilterStrip } from './MobileFilterStrip';
-import { RadarViewport, type RadarViewportHandle } from './RadarViewport';
+import type { RadarViewportHandle } from './RadarViewport';
 import { SearchBarWithResults } from './SearchBarWithResults';
 import { SelectedBusCard } from './SelectedBusCard';
 import { EmptyState, LoadingSkeleton } from './StateViews';
+
+const RadarViewport = lazy(() => import('./RadarViewport'));
 
 const CATEGORY_FILTER_ORDER: BusCategory[] = [
   'express',
@@ -366,28 +368,30 @@ export function LiveRadarPage({
 
       {/* Full-screen Map Viewport */}
       <div className="relative flex-1 min-w-0 h-full">
-        <RadarViewport
-          ref={mapRef}
-          language={language}
-          theme={theme}
-          viewMode={viewMode}
-          vehicles={filteredVehicles}
-          totalUnfilteredCount={vehicles.length}
-          selectedVehicleId={selectedBus?.vehicleId ?? null}
-          routeOverlay={routeOverlay}
-          routeFitToken={routeFitToken}
-          isFollowing={isFollowing}
-          usingCachedSnapshot={usingCachedSnapshot}
-          feedErrorMessage={feedErrorMessage}
-          statusMessage={statusMessage}
-          onSelectVehicle={onSelectBusById}
-          onStopFollowing={onStopFollowing}
-          onClearRouteOverlay={onClearRouteOverlay}
-          onClearFilters={onClearAllFilters}
-          onRetryFeed={onRetryFeed}
-          onOpenAttribution={onOpenAttribution}
-          onMotionFlagsChange={setMotionFlags}
-        />
+        <Suspense fallback={<LoadingSkeleton label={t(language, 'mapLoading')} theme={theme} />}>
+          <RadarViewport
+            ref={mapRef}
+            language={language}
+            theme={theme}
+            viewMode={viewMode}
+            vehicles={filteredVehicles}
+            totalUnfilteredCount={vehicles.length}
+            selectedVehicleId={selectedBus?.vehicleId ?? null}
+            routeOverlay={routeOverlay}
+            routeFitToken={routeFitToken}
+            isFollowing={isFollowing}
+            usingCachedSnapshot={usingCachedSnapshot}
+            feedErrorMessage={feedErrorMessage}
+            statusMessage={statusMessage}
+            onSelectVehicle={onSelectBusById}
+            onStopFollowing={onStopFollowing}
+            onClearRouteOverlay={onClearRouteOverlay}
+            onClearFilters={onClearAllFilters}
+            onRetryFeed={onRetryFeed}
+            onOpenAttribution={onOpenAttribution}
+            onMotionFlagsChange={setMotionFlags}
+          />
+        </Suspense>
 
         {/* Mobile Floating Search + Category Strip */}
         <div className="lg:hidden pointer-events-none absolute inset-x-0 top-0 z-20 p-2.5 space-y-2">
