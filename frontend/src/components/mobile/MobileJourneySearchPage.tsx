@@ -160,7 +160,7 @@ export function MobileJourneySearchPage({
           <div className="relative space-y-3">
             {/* Input 1: From */}
             <div className="relative rounded-[12px] border border-[#CBD5E1] bg-white px-3.5 py-2.5 shadow-sm focus-within:border-[#0645E8] focus-within:ring-2 focus-within:ring-[#0645E8]/15">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 pr-12">
                 <MapPin className="h-5 w-5 shrink-0 text-[#0645E8]" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <label
@@ -183,7 +183,7 @@ export function MobileJourneySearchPage({
                         fromStop: null,
                       });
                     }}
-                    placeholder={language === 'te' ? 'ప్రారంభం (ఉదా. కడప)' : 'Enter origin (e.g. Kadapa)'}
+                    placeholder={language === 'te' ? 'ప్రారంభం (ఉదా. కడప)' : 'e.g. Kadapa'}
                     className="mt-0.5 w-full bg-transparent text-[15px] font-bold text-[#0B1534] placeholder:font-normal placeholder:text-[#94A3B8] focus:outline-none"
                   />
                 </div>
@@ -241,7 +241,7 @@ export function MobileJourneySearchPage({
 
             {/* Input 2: To */}
             <div className="relative rounded-[12px] border border-[#CBD5E1] bg-white px-3.5 py-2.5 shadow-sm focus-within:border-[#0645E8] focus-within:ring-2 focus-within:ring-[#0645E8]/15">
-              <div className="flex items-center gap-3 pr-10">
+              <div className="flex items-center gap-3 pr-12">
                 <MapPin className="h-5 w-5 shrink-0 text-[#0645E8]" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <label
@@ -265,7 +265,7 @@ export function MobileJourneySearchPage({
                       });
                     }}
                     placeholder={
-                      language === 'te' ? 'గమ్యం (ఉదా. కళ్యాణదుర్గం)' : 'Enter destination (e.g. Kalyandurgam)'
+                      language === 'te' ? 'గమ్యం (ఉదా. కళ్యాణదుర్గం)' : 'e.g. Kalyandurgam'
                     }
                     className="mt-0.5 w-full bg-transparent text-[15px] font-bold text-[#0B1534] placeholder:font-normal placeholder:text-[#94A3B8] focus:outline-none"
                   />

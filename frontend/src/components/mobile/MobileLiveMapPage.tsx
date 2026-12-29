@@ -156,7 +156,9 @@ export function MobileLiveMapPage({
         {routeTitle && (
           <div className="flex items-center justify-between gap-2 rounded-lg bg-[#DBEAFE] px-2.5 py-1 text-xs text-[#0645E8]">
             <span className="truncate font-semibold">
-              {routeOverlay?.route.shortName ? `${routeOverlay.route.shortName} · ` : ''}
+              {selectedBus?.serviceNumber || routeOverlay?.route.shortName
+                ? `${selectedBus?.serviceNumber || routeOverlay?.route.shortName} · `
+                : ''}
               {routeTitle}
             </span>
             <button

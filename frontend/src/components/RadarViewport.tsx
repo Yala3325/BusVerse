@@ -942,10 +942,16 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       routeSource?.setData(empty);
     }, [routeOverlay]);
 
-    // Fit map bounds once per explicit route selection token
+    // Fit map bounds once per explicit route selection token once the map style is ready
     useEffect(() => {
       const map = mapRef.current;
-      if (!map || !routeOverlay || routeFitToken === 0 || routeFitToken === lastFittedTokenRef.current) {
+      if (
+        !map ||
+        isLoading ||
+        !routeOverlay ||
+        routeFitToken === 0 ||
+        routeFitToken === lastFittedTokenRef.current
+      ) {
         return;
       }
       lastFittedTokenRef.current = routeFitToken;
@@ -959,12 +965,24 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
           (acc, pt) => acc.extend(pt),
           new maplibregl.LngLatBounds(coords[0], coords[0]),
         );
+        const container = map.getContainer();
+        const ch = container?.clientHeight ?? 0;
+        const cw = container?.clientWidth ?? 0;
+        const padding =
+          ch > 0 && ch < 320
+            ? { top: 20, right: 24, bottom: 20, left: 24 }
+            : {
+                top: Math.max(16, Math.min(56, ch > 0 ? Math.floor(ch * 0.14) : 56)),
+                right: Math.max(16, Math.min(72, cw > 0 ? Math.floor(cw * 0.14) : 72)),
+                bottom: Math.max(20, Math.min(160, ch > 0 ? Math.floor(ch * 0.25) : 160)),
+                left: Math.max(16, Math.min(56, cw > 0 ? Math.floor(cw * 0.14) : 56)),
+              };
         map.fitBounds(bounds, {
-          padding: { top: 56, right: 72, bottom: 160, left: 56 },
+          padding,
           duration: 650,
         });
       }
-    }, [routeOverlay, routeFitToken]);
+    }, [routeOverlay, routeFitToken, isLoading]);
 
     // Snap camera onto bus when Follow Bus is toggled on
     useEffect(() => {
