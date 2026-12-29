@@ -3,7 +3,7 @@ import {
   CACHE_TTL_SECONDS,
   PROVIDER_ATTRIBUTION,
   jsonResponse,
-} from './_lib/apsrtc';
+} from './_lib/apsrtc.js';
 
 export async function GET(): Promise<Response> {
   return jsonResponse(

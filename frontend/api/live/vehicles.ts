@@ -1,4 +1,4 @@
-import { getLiveVehiclesSnapshot, jsonResponse } from '../_lib/apsrtc';
+import { getLiveVehiclesSnapshot, jsonResponse } from '../_lib/apsrtc.js';
 
 export async function GET(request: Request): Promise<Response> {
   try {

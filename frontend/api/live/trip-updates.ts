@@ -2,7 +2,7 @@ import {
   EDGE_CACHE_HEADER,
   getTripUpdatesSnapshot,
   jsonResponse,
-} from '../_lib/apsrtc';
+} from '../_lib/apsrtc.js';
 
 export async function GET(request: Request): Promise<Response> {
   try {

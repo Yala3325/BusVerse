@@ -2,7 +2,7 @@ import {
   EDGE_CACHE_HEADER,
   getFeedStatusSnapshot,
   jsonResponse,
-} from '../_lib/apsrtc';
+} from '../_lib/apsrtc.js';
 
 export async function GET(): Promise<Response> {
   try {
