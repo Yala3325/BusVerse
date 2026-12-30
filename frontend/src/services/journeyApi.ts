@@ -14,9 +14,16 @@ async function fetchJsonWithTimeout(
   timeoutMs = 15000,
   externalSignal?: AbortSignal,
 ): Promise<unknown> {
+  if (externalSignal?.aborted) {
+    throw new DOMException('Search aborted', 'AbortError');
+  }
   const controller = new AbortController();
-  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
-  const onAbort = () => controller.abort();
+  let timedOut = false;
+  const timer = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort(new DOMException('Request timed out', 'TimeoutError'));
+  }, timeoutMs);
+  const onAbort = () => controller.abort(externalSignal?.reason);
   externalSignal?.addEventListener('abort', onAbort);
   try {
     const response = await fetch(url, {
@@ -25,6 +32,11 @@ async function fetchJsonWithTimeout(
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return (await response.json()) as unknown;
+  } catch (err) {
+    if (timedOut && !externalSignal?.aborted) {
+      throw new Error('Schedule lookup timed out. Retrying via fallback.');
+    }
+    throw err;
   } finally {
     globalThis.clearTimeout(timer);
     externalSignal?.removeEventListener('abort', onAbort);

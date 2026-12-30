@@ -469,19 +469,23 @@ export function MobileBusDetailsPage({
         </div>
       </div>
 
-      {/* Sticky Full-Width Terracotta "Track on map" Button */}
+      {/* Sticky Full-Width Terracotta "Track Live" Button (never hidden when GPS unavailable) */}
       <div className="sticky bottom-0 z-30 border-t border-[#E9DAC8] bg-[#FFF9F0]/95 px-4 py-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur-sm">
         <div className="mx-auto max-w-lg">
           <button
             type="button"
-            disabled={bus.latitude === null || bus.longitude === null}
             aria-pressed={isFollowing}
             onClick={() => onFollowOnLiveMap(bus)}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-[12px] bg-[#B83208] hover:bg-[#962706] text-[16px] font-bold text-white shadow-sm disabled:opacity-45"
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-[12px] bg-[#B83208] hover:bg-[#962706] text-[16px] font-bold text-white shadow-sm"
           >
             <Crosshair className="h-4 w-4" aria-hidden="true" />
             <span>
-              {language === 'te' ? 'మ్యాప్‌లో ట్రాక్ చేయండి' : 'Track on map'}
+              {t(language, 'trackLiveBtn')}
+              {bus.latitude === null || bus.longitude === null
+                ? ` · ${t(language, 'unavailableLabel')}`
+                : bus.freshness !== 'fresh' || usingCachedSnapshot
+                  ? ` · ${t(language, 'lastKnownLocationTag')}`
+                  : ''}
             </span>
           </button>
         </div>

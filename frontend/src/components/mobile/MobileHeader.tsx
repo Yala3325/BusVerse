@@ -46,8 +46,14 @@ export function MobileHeader({
   const navItems: Array<{ id: MobilePageKind; to: string; label: string; icon: typeof Home }> = [
     { id: 'home', to: '/', label: language === 'te' ? 'హోమ్' : 'Home', icon: Home },
     { id: 'home', to: '/', label: language === 'te' ? 'బస్సులను వెతకండి' : 'Find Buses', icon: Search },
-    { id: 'live', to: '/live', label: language === 'te' ? 'లైవ్ ట్రాకింగ్' : 'Live Tracking', icon: Radio },
+    { id: 'live', to: '/live', label: language === 'te' ? 'లైవ్ ట్రాక్' : 'Track Live', icon: Radio },
     { id: 'nearby', to: '/nearby', label: language === 'te' ? 'సమీప బస్ స్టాప్‌లు' : 'Nearby Stops', icon: Compass },
+    {
+      id: 'recent',
+      to: '/recent',
+      label: language === 'te' ? 'ఇటీవలి ప్రయాణాలు' : 'Recent Journeys',
+      icon: History,
+    },
     {
       id: 'saved',
       to: '/saved',
@@ -58,12 +64,6 @@ export function MobileHeader({
             ? 'సేవ్ చేసిన బస్సులు'
             : 'Saved Buses',
       icon: Bookmark,
-    },
-    {
-      id: 'recent',
-      to: '/recent',
-      label: language === 'te' ? 'ఇటీవలి శోధనలు' : 'Recent Searches',
-      icon: History,
     },
     {
       id: 'settings',

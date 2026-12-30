@@ -967,15 +967,15 @@ export function MobileSearchResultsPage({
                         </div>
                       </div>
 
-                      {/* Full-Width Bottom Actions Row (Prevents Button/Photo/Time Overlap) */}
+                      {/* Full-Width Bottom Actions Row (Track Live + View Route) */}
                       <div className="mt-3.5 grid grid-cols-2 gap-2.5 border-t border-[#E9DAC8] pt-3">
                         <button
                           type="button"
                           onClick={() => onTrackBus(mainLeg)}
-                          className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border-2 border-[#B83208] bg-[#FFF9F0] px-3 text-[15px] font-semibold text-[#B83208] transition-colors hover:bg-[#FCE1D6]"
+                          className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border-2 border-[#B83208] bg-[#FFF8ED] px-3 text-[15px] font-semibold text-[#B83208] transition-colors hover:bg-[#FCE1D6]"
                         >
                           <Navigation className="h-4 w-4" aria-hidden="true" />
-                          <span>{language === 'te' ? 'ట్రాక్' : 'Track Bus'}</span>
+                          <span>{t(language, 'trackLiveBtn')}</span>
                         </button>
 
                         <button

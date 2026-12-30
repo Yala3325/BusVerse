@@ -21,6 +21,7 @@ import {
   NEAR_BUS_RANGE_METERS,
   type FreshnessFilter,
 } from '@/utils/vehicleFilters';
+import { MapLegend } from './MapLegend';
 import { MapControls } from './MapControls';
 import { LiveStatsDashboard, type MotionCounterFilter, type TelemetryScope } from './LiveStatsDashboard';
 import { MobileBottomSheet } from './MobileBottomSheet';
@@ -63,6 +64,7 @@ interface LiveRadarPageProps {
   selectedCategories: BusCategory[];
   freshnessFilter: FreshnessFilter;
   motionFilter?: MotionCounterFilter;
+  acOnly?: boolean;
   isFollowing: boolean;
   isSaved: boolean;
   usingCachedSnapshot?: boolean;
@@ -75,6 +77,7 @@ interface LiveRadarPageProps {
   onClearCategories: () => void;
   onChangeFreshness: (next: FreshnessFilter) => void;
   onChangeMotionFilter?: (next: MotionCounterFilter) => void;
+  onToggleAcOnly?: () => void;
   onClearAllFilters: () => void;
   onSelectBus: (bus: VehicleObservation) => void;
   onSelectBusById: (vehicleId: string) => void;
@@ -115,6 +118,7 @@ export function LiveRadarPage({
   selectedCategories,
   freshnessFilter,
   motionFilter = 'all',
+  acOnly = false,
   isFollowing,
   isSaved,
   usingCachedSnapshot = false,
@@ -127,6 +131,7 @@ export function LiveRadarPage({
   onClearCategories,
   onChangeFreshness,
   onChangeMotionFilter,
+  onToggleAcOnly,
   onClearAllFilters,
   onSelectBus,
   onSelectBusById,
@@ -148,7 +153,7 @@ export function LiveRadarPage({
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_BUSES);
   const [sheetExpanded, setSheetExpanded] = useState(false);
-  const [telemetryScope, setTelemetryScope] = useState<TelemetryScope>('nearby');
+  const [telemetryScope, setTelemetryScope] = useState<TelemetryScope>('all');
   const [viewportCenter, setViewportCenter] = useState<{ longitude: number; latitude: number } | null>(
     null,
   );
@@ -162,17 +167,36 @@ export function LiveRadarPage({
     latitude: AP_CENTER[1],
   };
 
-  // Show only near-30 km real available buses in the sidebar unless searching by query.
+  const activeRouteIdForStats = routeOverlay?.route.routeId ?? selectedBus?.routeId ?? null;
+
+  // Scope buses consistently between map & list:
+  // default 'all' shows all eligible statewide vehicles; 'nearby' restricts to 30 km; 'route' shows selected route.
+  const scopedMapVehicles = useMemo(() => {
+    if (telemetryScope === 'nearby') {
+      return filterVehiclesWithinRange(
+        filteredVehicles,
+        activeAnchor.longitude,
+        activeAnchor.latitude,
+        NEAR_BUS_RANGE_METERS,
+        selectedBus?.vehicleId ?? null,
+      );
+    }
+    if (telemetryScope === 'route' && activeRouteIdForStats) {
+      return filteredVehicles.filter(
+        (v) => v.routeId === activeRouteIdForStats || (selectedBus && v.vehicleId === selectedBus.vehicleId),
+      );
+    }
+    return filteredVehicles;
+  }, [
+    telemetryScope,
+    filteredVehicles,
+    activeAnchor.longitude,
+    activeAnchor.latitude,
+    selectedBus,
+    activeRouteIdForStats,
+  ]);
+
   const orderedBuses = useMemo(() => {
-    const baseList = searchQuery.trim()
-      ? filteredVehicles
-      : filterVehiclesWithinRange(
-          filteredVehicles,
-          activeAnchor.longitude,
-          activeAnchor.latitude,
-          NEAR_BUS_RANGE_METERS,
-          selectedBus?.vehicleId ?? null,
-        );
     const score = (b: VehicleObservation): number => {
       let s = b.freshness === 'fresh' ? 10 : b.freshness === 'stale' ? 4 : 0;
       if (b.serviceNumber) s += 3;
@@ -180,8 +204,8 @@ export function LiveRadarPage({
       if (selectedBus && b.vehicleId === selectedBus.vehicleId) s += 50;
       return s;
     };
-    return [...baseList].sort((a, b) => score(b) - score(a));
-  }, [filteredVehicles, searchQuery, activeAnchor.longitude, activeAnchor.latitude, selectedBus]);
+    return [...scopedMapVehicles].sort((a, b) => score(b) - score(a));
+  }, [scopedMapVehicles, selectedBus]);
 
   const displayedBuses = useMemo(
     () => orderedBuses.slice(0, visibleLimit),
@@ -207,7 +231,6 @@ export function LiveRadarPage({
     [vehicles, activeAnchor.longitude, activeAnchor.latitude, selectedBus?.vehicleId],
   );
 
-  const activeRouteIdForStats = routeOverlay?.route.routeId ?? selectedBus?.routeId ?? null;
   const routeRawVehicles = useMemo(
     () =>
       activeRouteIdForStats
@@ -217,7 +240,7 @@ export function LiveRadarPage({
   );
 
   const scopedStats = useMemo(() => {
-    if (telemetryScope === 'statewide') {
+    if (telemetryScope === 'all') {
       return liveStats ?? calculateLiveStatistics(vehicles);
     }
     if (telemetryScope === 'route' && activeRouteIdForStats) {
@@ -225,6 +248,13 @@ export function LiveRadarPage({
     }
     return calculateLiveStatistics(nearbyRawVehicles);
   }, [telemetryScope, liveStats, vehicles, nearbyRawVehicles, routeRawVehicles, activeRouteIdForStats]);
+
+  const scopeBadgeLabel =
+    telemetryScope === 'nearby'
+      ? `${NEAR_BUS_RANGE_KM} km`
+      : telemetryScope === 'route' && activeRouteIdForStats
+        ? t(language, 'scopeSelectedRoute')
+        : t(language, 'scopeAllBuses');
 
   const freshnessPills: Array<{ id: FreshnessFilter; label: string; dotClass: string }> = [
     { id: 'all', label: t(language, 'allFreshness'), dotClass: 'bg-[#B83208]' },
@@ -243,7 +273,7 @@ export function LiveRadarPage({
         <div className="flex items-center justify-between border-b border-bv-border px-3 py-2.5">
           {!panelCollapsed && (
             <span className="text-xs font-bold uppercase tracking-wider text-bv-text">
-              {t(language, 'navRadar')} ({orderedBuses.length.toLocaleString()} · {NEAR_BUS_RANGE_KM} km)
+              {t(language, 'navRadar')} ({orderedBuses.length.toLocaleString()} · {scopeBadgeLabel})
             </span>
           )}
           <button
@@ -315,15 +345,28 @@ export function LiveRadarPage({
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
-                  aria-pressed={selectedCategories.length === 0}
+                  aria-pressed={selectedCategories.length === 0 && !acOnly}
                   onClick={onClearCategories}
-                  className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${selectedCategories.length === 0
+                  className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${selectedCategories.length === 0 && !acOnly
                     ? 'border-[#B83208] bg-[#B83208] text-white'
                     : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
                     }`}
                 >
                   {t(language, 'allCategories')}
                 </button>
+                {onToggleAcOnly && (
+                  <button
+                    type="button"
+                    aria-pressed={acOnly}
+                    onClick={onToggleAcOnly}
+                    className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${acOnly
+                      ? 'border-[#0891B2] bg-[#0891B2] text-white'
+                      : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
+                      }`}
+                  >
+                    {t(language, 'acOnlyFilter')}
+                  </button>
+                )}
                 {availableCategories.map((category) => {
                   const selected = selectedCategories.includes(category);
                   return (
@@ -431,9 +474,9 @@ export function LiveRadarPage({
                       <button
                         type="button"
                         onClick={() => setVisibleLimit((n) => n + 100)}
-                        className="w-full rounded-lg border border-bv-border bg-bv-bg py-2 text-xs font-semibold text-[#0645E8] dark:text-[#00B8CF] hover:opacity-90"
+                        className="w-full rounded-lg border border-bv-border bg-bv-bg py-2 text-xs font-semibold text-[#B83208] hover:border-[#B83208]"
                       >
-                        Show more ({(orderedBuses.length - visibleLimit).toLocaleString()} remaining)
+                        {t(language, 'showMoreBtn')} ({(orderedBuses.length - visibleLimit).toLocaleString()} {language === 'te' ? 'మిగిలాయి' : 'remaining'})
                       </button>
                     </div>
                   )}
@@ -452,11 +495,12 @@ export function LiveRadarPage({
             language={language}
             theme={theme}
             viewMode={viewMode}
-            vehicles={filteredVehicles}
+            vehicles={scopedMapVehicles}
             totalUnfilteredCount={vehicles.length}
             selectedVehicleId={selectedBus?.vehicleId ?? null}
             routeOverlay={routeOverlay}
             routeFitToken={routeFitToken}
+            filterByRange={telemetryScope === 'nearby'}
             rangeCenter={rangeCenter}
             isFollowing={isFollowing}
             usingCachedSnapshot={usingCachedSnapshot}
@@ -472,6 +516,11 @@ export function LiveRadarPage({
             onViewportCenterChange={setViewportCenter}
           />
         </Suspense>
+
+        {/* Bottom-Left Compact Map Legend */}
+        <div className={`hidden lg:block absolute z-20 ${selectedBus ? 'top-4 left-4' : 'bottom-4 left-4'}`}>
+          <MapLegend language={language} />
+        </div>
 
         {/* Mobile Floating Search + Category Strip */}
         <div className="lg:hidden pointer-events-none absolute inset-x-0 top-0 z-20 p-2.5 space-y-2">
@@ -512,6 +561,8 @@ export function LiveRadarPage({
                 mapRef.current?.flyToLocation(selectedBus.longitude, selectedBus.latitude, 14);
               }
             }}
+            onFitAllBuses={() => mapRef.current?.fitAllBuses()}
+            onRefreshFeed={onRetryFeed}
             onToggleViewMode={onToggleViewMode}
             onZoomIn={() => mapRef.current?.zoomIn()}
             onZoomOut={() => mapRef.current?.zoomOut()}

@@ -14,6 +14,7 @@ import { BusPhoto } from '@/components/BusPhoto';
 import { FeedStatusBadge } from '@/components/FeedStatusBadge';
 import { LiveStatsDashboard, type MotionCounterFilter, type TelemetryScope } from '@/components/LiveStatsDashboard';
 import { MapControls } from '@/components/MapControls';
+import { MapLegend } from '@/components/MapLegend';
 import type { RadarViewportHandle } from '@/components/RadarViewport';
 import { SearchBarWithResults } from '@/components/SearchBarWithResults';
 import { MapInfoSkeleton, StatsDashboardSkeleton } from '@/components/StateViews';
@@ -39,7 +40,7 @@ import {
 import { t } from '@/utils/i18n';
 import { AP_CENTER } from '@/utils/mapConfig';
 import { computeTripProgress, haversineMeters } from '@/utils/roadMatch';
-import { filterVehiclesWithinRange, NEAR_BUS_RANGE_METERS } from '@/utils/vehicleFilters';
+import { filterVehiclesWithinRange, NEAR_BUS_RANGE_KM, NEAR_BUS_RANGE_METERS } from '@/utils/vehicleFilters';
 import { calculateLiveStatistics, type LiveStatistics } from '@/utils/vehicleStats';
 
 const RadarViewport = lazy(() => import('@/components/RadarViewport'));
@@ -55,6 +56,7 @@ interface MobileLiveMapPageProps {
   searchQuery: string;
   selectedCategories: BusCategory[];
   motionFilter?: MotionCounterFilter;
+  acOnly?: boolean;
   viewMode: ViewMode;
   vehicles: VehicleObservation[];
   filteredVehicles: VehicleObservation[];
@@ -72,6 +74,7 @@ interface MobileLiveMapPageProps {
   onToggleCategory: (cat: BusCategory) => void;
   onClearCategories: () => void;
   onChangeMotionFilter?: (next: MotionCounterFilter) => void;
+  onToggleAcOnly?: () => void;
   onToggleViewMode: () => void;
   onSelectBus: (bus: VehicleObservation) => void;
   onSelectBusById: (vehicleId: string) => void;
@@ -123,6 +126,7 @@ export function MobileLiveMapPage({
   searchQuery,
   selectedCategories,
   motionFilter = 'all',
+  acOnly = false,
   viewMode,
   vehicles,
   filteredVehicles,
@@ -140,6 +144,7 @@ export function MobileLiveMapPage({
   onToggleCategory,
   onClearCategories,
   onChangeMotionFilter,
+  onToggleAcOnly,
   onToggleViewMode,
   onSelectBus,
   onSelectBusById,
@@ -159,7 +164,8 @@ export function MobileLiveMapPage({
   const [shareToast, setShareToast] = useState(false);
   const [followPausedByDrag, setFollowPausedByDrag] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
-  const [telemetryScope, setTelemetryScope] = useState<TelemetryScope>('nearby');
+  const [visibleLimit, setVisibleLimit] = useState(60);
+  const [telemetryScope, setTelemetryScope] = useState<TelemetryScope>('all');
   const [viewportCenter, setViewportCenter] = useState<{ longitude: number; latitude: number } | null>(
     null,
   );
@@ -316,17 +322,24 @@ export function MobileLiveMapPage({
     latitude: AP_CENTER[1],
   };
 
-  const nearFilteredVehicles = searchQuery.trim()
-    ? filteredVehicles
-    : filterVehiclesWithinRange(
-        filteredVehicles,
-        activeAnchor.longitude,
-        activeAnchor.latitude,
-        NEAR_BUS_RANGE_METERS,
-        selectedBus?.vehicleId ?? null,
-      );
+  const activeRouteIdForStats = routeOverlay?.route.routeId ?? selectedBus?.routeId ?? null;
 
-  const previewList = nearFilteredVehicles.slice(0, 40);
+  const scopedMapVehicles =
+    telemetryScope === 'nearby'
+      ? filterVehiclesWithinRange(
+          filteredVehicles,
+          activeAnchor.longitude,
+          activeAnchor.latitude,
+          NEAR_BUS_RANGE_METERS,
+          selectedBus?.vehicleId ?? null,
+        )
+      : telemetryScope === 'route' && activeRouteIdForStats
+        ? filteredVehicles.filter(
+            (v) => v.routeId === activeRouteIdForStats || (selectedBus && v.vehicleId === selectedBus.vehicleId),
+          )
+        : filteredVehicles;
+
+  const previewList = scopedMapVehicles.slice(0, visibleLimit);
   const serviceBadgeText = selectedBus?.serviceNumber || selectedBus?.registrationNumber || null;
 
   const nearbyRawVehicles = filterVehiclesWithinRange(
@@ -336,16 +349,22 @@ export function MobileLiveMapPage({
     NEAR_BUS_RANGE_METERS,
     selectedBus?.vehicleId ?? null,
   );
-  const activeRouteIdForStats = routeOverlay?.route.routeId ?? selectedBus?.routeId ?? null;
   const routeRawVehicles = activeRouteIdForStats
     ? vehicles.filter((v) => v.routeId === activeRouteIdForStats)
     : [];
   const scopedStats =
-    telemetryScope === 'statewide'
+    telemetryScope === 'all'
       ? liveStats ?? calculateLiveStatistics(vehicles)
       : telemetryScope === 'route' && activeRouteIdForStats
         ? calculateLiveStatistics(routeRawVehicles)
         : calculateLiveStatistics(nearbyRawVehicles);
+
+  const scopeBadgeText =
+    telemetryScope === 'nearby'
+      ? `${NEAR_BUS_RANGE_KM} km`
+      : telemetryScope === 'route' && activeRouteIdForStats
+        ? t(language, 'scopeSelectedRoute')
+        : t(language, 'scopeAllBuses');
 
   const selectedArrivalInfo = selectedBus
     ? computeVerifiedArrivalCountdown(
@@ -365,7 +384,7 @@ export function MobileLiveMapPage({
           <div className="flex items-center gap-2 min-w-0">
             <Radar className="h-5 w-5 shrink-0 text-[#B83208]" aria-hidden="true" />
             <h1 className="truncate font-serif text-[17px] font-bold text-[#41091B]">
-              {language === 'te' ? 'లైవ్ ట్రాకింగ్' : 'Live Tracking'}
+              {t(language, 'trackLiveBtn')}
             </h1>
           </div>
 
@@ -436,15 +455,29 @@ export function MobileLiveMapPage({
           <button
             type="button"
             onClick={onClearCategories}
-            aria-pressed={selectedCategories.length === 0}
+            aria-pressed={selectedCategories.length === 0 && !acOnly}
             className={`min-h-[34px] shrink-0 rounded-full px-3 text-[11px] font-semibold transition-colors ${
-              selectedCategories.length === 0
+              selectedCategories.length === 0 && !acOnly
                 ? 'bg-[#B83208] text-white'
                 : 'border border-[#E9DAC8] bg-[#FFF9F0] text-[#360B19]'
             }`}
           >
             {t(language, 'allCategories')}
           </button>
+          {onToggleAcOnly && (
+            <button
+              type="button"
+              onClick={onToggleAcOnly}
+              aria-pressed={acOnly}
+              className={`min-h-[34px] shrink-0 rounded-full px-3 text-[11px] font-semibold transition-colors ${
+                acOnly
+                  ? 'bg-[#0891B2] text-white'
+                  : 'border border-[#E9DAC8] bg-[#FFF9F0] text-[#360B19]'
+              }`}
+            >
+              {t(language, 'acOnlyFilter')}
+            </button>
+          )}
           {LIVE_CATEGORIES.map(({ id, dotHex }) => {
             const active = selectedCategories.includes(id);
             return (
@@ -498,13 +531,14 @@ export function MobileLiveMapPage({
             language={language}
             theme="light"
             viewMode={viewMode}
-            vehicles={filteredVehicles}
+            vehicles={scopedMapVehicles}
             totalUnfilteredCount={vehicles.length}
             selectedVehicleId={selectedBus?.vehicleId ?? null}
             routeOverlay={routeOverlay}
             endpointPalette="mobile"
             routeFitToken={routeFitToken}
             bottomPaddingPx={selectedBus ? 185 : 0}
+            filterByRange={telemetryScope === 'nearby'}
             rangeCenter={rangeCenter}
             isFollowing={isFollowing}
             usingCachedSnapshot={usingCachedSnapshot}
@@ -523,6 +557,13 @@ export function MobileLiveMapPage({
             onViewportCenterChange={setViewportCenter}
           />
         </Suspense>
+
+        {/* Bottom-Left Compact Map Legend */}
+        {!selectedBus && (
+          <div className="absolute bottom-[138px] left-3 z-20">
+            <MapLegend language={language} compact />
+          </div>
+        )}
 
         {/* Floating Recenter Pill */}
         {selectedBus && followPausedByDrag && !isFollowing && (
@@ -555,6 +596,8 @@ export function MobileLiveMapPage({
                 mapRef.current?.flyToLocation(selectedBus.longitude, selectedBus.latitude, 14);
               }
             }}
+            onFitAllBuses={() => mapRef.current?.fitAllBuses()}
+            onRefreshFeed={onRetryFeed}
             onToggleViewMode={onToggleViewMode}
             onZoomIn={() => mapRef.current?.zoomIn()}
             onZoomOut={() => mapRef.current?.zoomOut()}
@@ -787,7 +830,7 @@ export function MobileLiveMapPage({
                   <Navigation className="h-4 w-4 text-white" aria-hidden="true" />
                   <span>
                     {isFollowing
-                      ? t(language, 'followingBus')
+                      ? t(language, 'exitFollowBtn')
                       : t(language, 'followBus')}
                   </span>
                 </button>
@@ -797,7 +840,7 @@ export function MobileLiveMapPage({
             <div className="flex-1 overflow-y-auto px-4 pb-3 space-y-2">
               <div className="flex items-center justify-between">
                 <p className="font-serif text-xs font-bold text-[#41091B]">
-                  {t(language, 'tabLiveBuses')} ({nearFilteredVehicles.length.toLocaleString()} · 30 km)
+                  {t(language, 'tabLiveBuses')} ({scopedMapVehicles.length.toLocaleString()} · {scopeBadgeText})
                 </p>
                 <p className="text-[11px] text-[#65564F]">
                   {language === 'te' ? 'మ్యాప్‌పై బస్సు నొక్కండి' : 'Tap any bus on the road'}
@@ -805,6 +848,7 @@ export function MobileLiveMapPage({
               </div>
 
               {detent !== 'collapsed' && (
+                <>
                 <ul className="divide-y divide-[#E9DAC8] max-h-60 overflow-y-auto">
                   {previewList.map((bus) => {
                     const cat = normalizeBusType(bus.rawServiceType ?? bus.busCategory);
@@ -844,6 +888,16 @@ export function MobileLiveMapPage({
                     );
                   })}
                 </ul>
+                {scopedMapVehicles.length > visibleLimit && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit((n) => n + 60)}
+                    className="flex min-h-[40px] w-full items-center justify-center rounded-[10px] border border-[#E9DAC8] bg-[#FFF9F0] text-xs font-bold text-[#B83208]"
+                  >
+                    {t(language, 'showMoreBtn')} ({(scopedMapVehicles.length - visibleLimit).toLocaleString()})
+                  </button>
+                )}
+                </>
               )}
             </div>
           )}

@@ -1,7 +1,7 @@
 import type { GpsFreshness, VehicleObservation } from '@/types/transit';
 import { haversineMeters } from '@/utils/roadMatch';
 
-export const DEFAULT_FRESH_THRESHOLD_SEC = 120;
+export const DEFAULT_FRESH_THRESHOLD_SEC = 180;
 export const DEFAULT_DELAYED_THRESHOLD_SEC = 600;
 export const DEFAULT_MOVING_SPEED_THRESHOLD_KMH = 3;
 export const MIN_DISPLACEMENT_METERS = 15;
@@ -263,12 +263,19 @@ export function normalizeVehicleData(
   const hasValidCoords = isValidGpsCoordinate(raw.latitude, raw.longitude);
   const tsMs = parseGpsTimestampMs(raw.observedAt);
   const ageSec = calculateGPSAge(tsMs, nowMs);
-  const gpsStatus = getVehicleGPSStatus(
-    ageSec,
-    hasValidCoords,
-    freshThresholdSec,
-    delayedThresholdSec,
-  );
+  const nonPassenger =
+    raw.isPassengerService === false ||
+    raw.scheduleRelationship === 'CANCELED' ||
+    raw.vehicleStatus === 'in_depot' ||
+    raw.vehicleStatus === 'no_trip';
+  const gpsStatus = nonPassenger
+    ? 'unavailable'
+    : getVehicleGPSStatus(
+        ageSec,
+        hasValidCoords,
+        freshThresholdSec,
+        delayedThresholdSec,
+      );
   const gpsIso = tsMs !== null ? new Date(tsMs).toISOString() : null;
   const reportedSpeedKmh = normalizeSpeedKmh(raw.speedKmh, 'kmh');
   const heading =

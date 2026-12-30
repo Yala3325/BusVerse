@@ -52,19 +52,28 @@ export function filterVehiclesWithinRange(
   });
 }
 
+export function isEligibleLiveVehicle(bus: VehicleObservation): boolean {
+  return isAvailableVehicle(bus) && bus.freshness === 'fresh';
+}
+
 /**
- * Pure filter function matching search query, verified bus categories, and GPS freshness.
- * By default (`freshness === 'all'`), excludes unavailable vehicles with missing or expired GPS.
+ * Pure filter function matching search query, verified bus categories, GPS freshness,
+ * AC filter, and motion status. Defaults (`freshness === 'all'`, `motionFilter === 'all'`)
+ * show all eligible fresh live passenger vehicles unless delayed/unavailable are requested.
  */
 export function filterVehicles(
   vehicles: VehicleObservation[],
-  criteria: VehicleFilterCriteria,
+  criteria: VehicleFilterCriteria & { acOnly?: boolean },
 ): VehicleObservation[] {
   const normalizedQuery = criteria.query.trim().toLowerCase();
   const hasCategoryFilter = criteria.categories.length > 0;
   const motionFilter = criteria.motionFilter ?? 'all';
 
   return vehicles.filter((bus) => {
+    if (criteria.acOnly && bus.ac !== true) {
+      return false;
+    }
+
     if (motionFilter !== 'all') {
       const busMotion = (bus as { motionStatus?: VehicleMotionStatus }).motionStatus;
       if (busMotion) {
@@ -80,10 +89,11 @@ export function filterVehicles(
         return false;
       }
     } else if (criteria.freshness === 'all') {
-      if (!isAvailableVehicle(bus)) {
+      // Default statewide live view shows all eligible fresh live vehicles cleanly
+      if (!isEligibleLiveVehicle(bus)) {
         return false;
       }
-    } else if (bus.freshness !== criteria.freshness) {
+    } else if (criteria.freshness !== bus.freshness) {
       return false;
     } else if (criteria.freshness !== 'unavailable' && (bus.latitude === null || bus.longitude === null)) {
       return false;

@@ -38,10 +38,17 @@ import {
   filterVehicles,
   filterVehiclesWithinRange,
   isAvailableVehicle,
+  isEligibleLiveVehicle,
 } from '@/utils/vehicleFilters';
 import { getOrderedMapStyles } from '@/utils/mapConfig';
 import { computeVerifiedArrivalCountdown } from '@/utils/arrivalCountdown';
-import { calculateLiveStatistics, normalizeSpeedKmh, parseGpsTimestampMs } from '@/utils/vehicleStats';
+import {
+  calculateLiveStatistics,
+  DEFAULT_FRESH_THRESHOLD_SEC,
+  normalizeSpeedKmh,
+  normalizeVehicleData,
+  parseGpsTimestampMs,
+} from '@/utils/vehicleStats';
 import { NormalizedVehicleStore } from '@/utils/vehicleStore';
 import { fetchJourneySearch } from '@/services/journeyApi';
 import {
@@ -916,5 +923,91 @@ describe('Sanchari Yatra core frontend utilities', () => {
     );
     expect(staleCountdown.isLiveSupported).toBe(false);
     expect(staleCountdown.isEstimated).toBe(false);
+  });
+
+  it('enforces 180s fresh calibration, Live = Moving+Stationary+Unknown parity, AC filtering, and statewide All Buses scope', () => {
+    expect(DEFAULT_FRESH_THRESHOLD_SEC).toBe(180);
+
+    const baseNow = Date.UTC(2026, 11, 30, 12, 0, 0);
+    const fleet: VehicleObservation[] = [
+      {
+        ...SAMPLE_VEHICLES[0],
+        vehicleId: 'v_fresh_moving',
+        freshness: 'fresh',
+        speedKmh: 44,
+        ac: true,
+        isPassengerService: true,
+        observedAt: new Date(baseNow - 150_000).toISOString(), // 150s < 180s -> stays fresh
+      },
+      {
+        ...SAMPLE_VEHICLES[1],
+        vehicleId: 'v_fresh_stationary',
+        freshness: 'fresh',
+        speedKmh: 0,
+        ac: false,
+        latitude: 14.47,
+        longitude: 78.82,
+        isPassengerService: true,
+        observedAt: new Date(baseNow - 60_000).toISOString(),
+      },
+      {
+        ...SAMPLE_VEHICLES[0],
+        vehicleId: 'v_fresh_unknown_speed',
+        freshness: 'fresh',
+        speedKmh: null,
+        ac: false,
+        latitude: 17.72,
+        longitude: 83.31, // Visakhapatnam (>300 km away from Vijayawada)
+        isPassengerService: true,
+        observedAt: new Date(baseNow - 45_000).toISOString(),
+      },
+      {
+        ...SAMPLE_VEHICLES[0],
+        vehicleId: 'v_non_passenger_depot',
+        freshness: 'fresh',
+        speedKmh: 0,
+        vehicleStatus: 'in_depot',
+        isPassengerService: false,
+        observedAt: new Date(baseNow - 10_000).toISOString(),
+      },
+    ];
+
+    const stats = calculateLiveStatistics(fleet, {
+      freshThresholdSec: DEFAULT_FRESH_THRESHOLD_SEC,
+      nowMs: baseNow,
+    });
+    expect(stats.freshGPS).toBe(
+      stats.movingVehicles + stats.stationaryVehicles + stats.unknownMotion,
+    );
+    expect(stats.freshGPS).toBe(3);
+    expect(stats.movingVehicles).toBe(1);
+    expect(stats.stationaryVehicles).toBe(1);
+    expect(stats.unknownMotion).toBe(1);
+    expect(stats.unavailableGPS).toBe(1);
+
+    // Statewide eligible buses never crop out Visakhapatnam (>300 km away) when scope is All Buses
+    const normalizedFleet = fleet.map((v) =>
+      normalizeVehicleData(v, { freshThresholdSec: DEFAULT_FRESH_THRESHOLD_SEC, nowMs: baseNow }),
+    );
+    const statewideEligible = normalizedFleet.filter(isEligibleLiveVehicle);
+    expect(statewideEligible.map((v) => v.vehicleId)).toContain('v_fresh_unknown_speed');
+
+    // Clicking Moving counter + AC Only filter work consistently on both map and list
+    const movingOnly = filterVehicles(statewideEligible, {
+      query: '',
+      categories: [],
+      freshness: 'all',
+      motionFilter: 'moving',
+    });
+    expect(movingOnly.map((v) => v.vehicleId)).toEqual(['v_fresh_moving']);
+
+    const acFiltered = filterVehicles(statewideEligible, {
+      query: '',
+      categories: [],
+      freshness: 'all',
+      motionFilter: 'all',
+      acOnly: true,
+    });
+    expect(acFiltered.map((v) => v.vehicleId)).toEqual(['v_fresh_moving']);
   });
 });

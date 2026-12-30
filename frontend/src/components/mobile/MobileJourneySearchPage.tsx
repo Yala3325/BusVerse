@@ -7,9 +7,9 @@ import {
   Clock,
   Compass,
   Crosshair,
-  Map as MapIcon,
   MapPin,
   Navigation,
+  Radio,
   Search,
   Trash2,
 } from 'lucide-react';
@@ -21,12 +21,14 @@ import {
 } from '@/hooks/useMobileRouter';
 import { fetchNearbyStops, searchStops } from '@/services/journeyApi';
 import type {
+  FeedConnectionState,
   Language,
   RecentJourneySearch,
   SavedItem,
   StopSummary,
   VehicleObservation,
 } from '@/types/transit';
+import type { LiveStatistics } from '@/utils/vehicleStats';
 import { t } from '@/utils/i18n';
 
 export interface MobileSearchDraft {
@@ -44,6 +46,8 @@ interface MobileJourneySearchPageProps {
   recentStops: StopSummary[];
   savedItems?: SavedItem[];
   vehicles?: VehicleObservation[];
+  liveStats?: LiveStatistics;
+  connectionState?: FeedConnectionState;
   onUpdateDraft: (next: MobileSearchDraft) => void;
   onRemoveSavedItem?: (id: string) => void;
   onSelectSavedItem?: (item: SavedItem) => void;
@@ -52,6 +56,7 @@ interface MobileJourneySearchPageProps {
   onDeleteRecentJourney: (fromQuery: string, toQuery: string) => void;
   onOpenLiveMap: () => void;
   onOpenNearbyStops: () => void;
+  onOpenRecentJourneys?: () => void;
 }
 
 function getIsoDateInKolkata(date: Date): string {
@@ -113,6 +118,8 @@ export function MobileJourneySearchPage({
   recentStops,
   savedItems = [],
   vehicles = [],
+  liveStats,
+  connectionState = 'loading',
   onUpdateDraft,
   onRemoveSavedItem,
   onSelectSavedItem,
@@ -121,6 +128,7 @@ export function MobileJourneySearchPage({
   onDeleteRecentJourney,
   onOpenLiveMap,
   onOpenNearbyStops,
+  onOpenRecentJourneys,
 }: MobileJourneySearchPageProps) {
   const dateInputRef = useRef<HTMLInputElement | null>(null);
   const todayIso = getAsiaKolkataTodayIso();
@@ -567,21 +575,63 @@ export function MobileJourneySearchPage({
             <Search className="h-5 w-5 text-white" aria-hidden="true" />
             <span>{submitting ? t(language, 'loadingText') : t(language, 'findJourneys')}</span>
           </button>
+
+          {/* Prominent Track Live CTA Directly Below Find Buses */}
+          <button
+            type="button"
+            onClick={onOpenLiveMap}
+            className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-[12px] border-2 border-[#B83208]/40 bg-[#FFF8ED] px-4 py-2.5 text-left transition-colors hover:border-[#B83208] hover:bg-[#FCE1D6]/50"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#FCE1D6] text-[#B83208]">
+                <Radio className="h-4.5 w-4.5" aria-hidden="true" />
+                <span
+                  aria-hidden="true"
+                  className={`absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-[#FFF8ED] ${
+                    connectionState === 'online' && (liveStats?.freshGPS ?? 0) > 0
+                      ? 'bg-[#16803C]'
+                      : connectionState === 'degraded' || connectionState === 'reconnecting'
+                        ? 'bg-amber-500'
+                        : connectionState === 'loading'
+                          ? 'bg-[#B83208] motion-safe:animate-pulse'
+                          : 'bg-[#DC2626]'
+                  }`}
+                />
+              </span>
+              <div className="min-w-0">
+                <span className="block text-[16px] font-extrabold leading-tight text-[#3D0718]">
+                  {t(language, 'trackLiveBtn')}
+                </span>
+                <span className="block truncate text-[12px] font-semibold text-[#65564F]">
+                  {connectionState === 'online' && liveStats
+                    ? language === 'te'
+                      ? `కదులుతున్న బస్సులు ${liveStats.movingVehicles.toLocaleString()} · ఆంధ్రప్రదేశ్`
+                      : `${t(language, 'movingBusesLabel')} ${liveStats.movingVehicles.toLocaleString()} · ${t(language, 'scopeAllBuses')}`
+                    : connectionState === 'degraded' || connectionState === 'reconnecting'
+                      ? t(language, 'feedLastKnown')
+                      : connectionState === 'loading'
+                        ? t(language, 'feedLoading')
+                        : t(language, 'friendlyGpsUnavailable')}
+                </span>
+              </div>
+            </div>
+            <ChevronRight className="h-5 w-5 shrink-0 text-[#B83208]" aria-hidden="true" />
+          </button>
         </form>
 
         {/* Two Equal-Width Quick Actions (falls back cleanly to 1-col below 340px) */}
         <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-3">
           <button
             type="button"
-            onClick={onOpenLiveMap}
+            onClick={onOpenRecentJourneys ?? onOpenLiveMap}
             className="flex min-h-[76px] items-center justify-between gap-2 rounded-[16px] border border-[#E9DAC8] bg-[#FFFAF3] p-3.5 text-left shadow-sm transition-colors hover:border-[#B83208]"
           >
             <div className="min-w-0 space-y-1">
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#FCE1D6] text-[#B83208]">
-                <MapIcon className="h-4 w-4" aria-hidden="true" />
+                <Clock className="h-4 w-4" aria-hidden="true" />
               </span>
               <p className="text-[14px] font-bold leading-snug text-[#41091B]">
-                {language === 'te' ? 'లైవ్ మ్యాప్' : 'Live map'}
+                {t(language, 'navRecent')}
               </p>
             </div>
             <ChevronRight className="h-4 w-4 shrink-0 text-[#65564F]" aria-hidden="true" />

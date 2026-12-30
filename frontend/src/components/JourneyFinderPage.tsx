@@ -17,6 +17,7 @@ import type {
   AvailabilityStatus,
   BusCategory,
   DelayPrediction,
+  FeedConnectionState,
   JourneyLeg,
   JourneyOption,
   JourneySearchCounts,
@@ -28,6 +29,7 @@ import type {
   VehicleObservation,
   ViewMode,
 } from '@/types/transit';
+import type { LiveStatistics } from '@/utils/vehicleStats';
 import { computeVerifiedArrivalCountdown } from '@/utils/arrivalCountdown';
 import { getBusAmenities, getBusBadgeColor, getBusCategory, normalizeBusType } from '@/utils/busCategories';
 import { t } from '@/utils/i18n';
@@ -51,6 +53,8 @@ interface JourneyFinderPageProps {
   theme: ThemeMode;
   viewMode: ViewMode;
   vehicles: VehicleObservation[];
+  liveStats?: LiveStatistics;
+  connectionState?: FeedConnectionState;
   savedItems?: SavedItem[];
   selectedBus: VehicleObservation | null;
   selectedBusRoute: RouteDetail | null;
@@ -75,10 +79,11 @@ interface JourneyFinderPageProps {
   onClearRouteOverlay: () => void;
   onRetryFeed: () => void;
   onOpenAttribution: () => void;
+  onOpenLiveRadar?: () => void;
   onOpenTransitExplorer: () => void;
   onOpen3DCoach: () => void;
   onViewJourneyRoute: (tripId: string, routeId: string, leg: JourneyLeg) => void;
-  onTrackLiveJourneyBus: (vehicleId: string, tripId: string, routeId: string, leg: JourneyLeg) => void;
+  onTrackLiveJourneyBus: (vehicleId: string | null, tripId: string, routeId: string, leg: JourneyLeg) => void;
   onSelectSavedItem?: (item: SavedItem) => void;
 }
 
@@ -136,6 +141,8 @@ export function JourneyFinderPage({
   theme,
   viewMode,
   vehicles,
+  liveStats,
+  connectionState = 'online',
   savedItems = [],
   selectedBus,
   selectedBusRoute,
@@ -160,6 +167,7 @@ export function JourneyFinderPage({
   onClearRouteOverlay,
   onRetryFeed,
   onOpenAttribution,
+  onOpenLiveRadar,
   onOpenTransitExplorer,
   onOpen3DCoach,
   onViewJourneyRoute,
@@ -502,15 +510,65 @@ export function JourneyFinderPage({
               <span>{t(language, 'findJourneys')}</span>
             </button>
           </div>
+
+          {onOpenLiveRadar && (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#B83208]/35 bg-[#FFF8ED] px-3.5 py-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#FCE1D6] text-[#B83208]">
+                  <Radio className="h-4 w-4" aria-hidden="true" />
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#FFF8ED] ${
+                      connectionState === 'online' && (liveStats?.freshGPS ?? 0) > 0
+                        ? 'bg-[#16803C]'
+                        : connectionState === 'degraded' || connectionState === 'reconnecting'
+                          ? 'bg-amber-500'
+                          : connectionState === 'loading'
+                            ? 'bg-[#B83208] motion-safe:animate-pulse'
+                            : 'bg-[#DC2626]'
+                    }`}
+                  />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-[#3D0718]">
+                    {t(language, 'trackLiveBtn')} · {t(language, 'scopeAllBuses')}
+                  </p>
+                  <p className="truncate text-[11px] font-medium text-[#65564F]">
+                    {connectionState === 'online' && liveStats
+                      ? language === 'te'
+                        ? `ఆంధ్రప్రదేశ్‌ అంతటా కదులుతున్న బస్సులు: ${liveStats.movingVehicles.toLocaleString()}`
+                        : `Live statewide tracking across Andhra Pradesh · ${liveStats.movingVehicles.toLocaleString()} ${t(language, 'movingBusesLabel')}`
+                      : connectionState === 'degraded' || connectionState === 'reconnecting'
+                        ? t(language, 'feedLastKnown')
+                        : connectionState === 'loading'
+                          ? t(language, 'feedLoading')
+                          : t(language, 'friendlyGpsUnavailable')}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenLiveRadar}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-[10px] bg-[#B83208] px-3.5 text-xs font-bold text-white shadow-sm hover:bg-[#962706]"
+              >
+                <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t(language, 'trackLiveBtn')}</span>
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
-      {/* Main Split Workspace: Left 40% Results / Right 60% Interactive Map */}
+      {/* Main Split Workspace: Centered Map-Free Landing before search; Left 40% Results / Right 60% Interactive Map after search */}
       <div className="flex flex-1 flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden">
-        {/* Left 40% Results Column */}
+        {/* Left Results Column (expands cleanly across centered workspace on empty homepage) */}
         <section
           aria-label="Available bus services"
-          className="flex w-full shrink-0 lg:shrink lg:h-full lg:w-[40%] lg:min-w-[390px] lg:max-w-[540px] flex-col border-b lg:border-b-0 lg:border-r border-bv-border bg-bv-bg lg:overflow-y-auto p-3 sm:p-4 space-y-3"
+          className={`flex w-full shrink-0 flex-col bg-bv-bg lg:overflow-y-auto p-3 sm:p-4 space-y-3 ${
+            journeys === null && !isLoading && !routeOverlay && !selectedBus
+              ? 'lg:flex-1 lg:mx-auto lg:max-w-3xl'
+              : 'lg:shrink lg:h-full lg:w-[40%] lg:min-w-[390px] lg:max-w-[540px] border-b lg:border-b-0 lg:border-r border-bv-border'
+          }`}
         >
           {journeyDate !== todayIso && journeys !== null && (
             <div className="rounded-lg border border-bv-border bg-bv-surface px-3 py-2 text-[11px] font-medium text-bv-muted">
@@ -822,7 +880,8 @@ export function JourneyFinderPage({
           )}
         </section>
 
-        {/* Right 60% Interactive Map Column */}
+        {/* Right 60% Interactive Map Column (rendered after search or selection so homepage stays clean) */}
+        {(journeys !== null || isLoading || routeOverlay !== null || selectedBus !== null) && (
         <section
           aria-label={t(language, 'mapStageTitle')}
           className="relative h-[340px] shrink-0 lg:h-full lg:flex-1 lg:min-h-0"
@@ -890,6 +949,7 @@ export function JourneyFinderPage({
             </div>
           )}
         </section>
+        )}
       </div>
     </div>
   );
@@ -910,7 +970,7 @@ function JourneyResultCard({
   vehicleMap: Map<string, VehicleObservation>;
   routeCategoryMap: Map<string, BusCategory>;
   onViewRoute: (leg: JourneyLeg) => void;
-  onTrackLive: (vehicleId: string, leg: JourneyLeg) => void;
+  onTrackLive: (vehicleId: string | null, leg: JourneyLeg) => void;
 }) {
   const [expanded, setExpanded] = useState(option.legs.length > 1);
   const unknown = t(language, 'unknownValue');
@@ -1100,19 +1160,37 @@ function JourneyResultCard({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  {leg.liveVehicleId && (vehicleMap.size === 0 || vehicleMap.has(leg.liveVehicleId)) && (
-                    <button
-                      type="button"
-                      onClick={() => onTrackLive(leg.liveVehicleId!, leg)}
-                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#F97316] px-2.5 py-1.5 text-[11px] font-bold text-white hover:opacity-95"
-                    >
-                      <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>
-                        {t(language, 'trackLiveBtn')}
-                        {leg.liveSpeedKmh != null ? ` (${leg.liveSpeedKmh.toFixed(0)} km/h)` : ''}
-                      </span>
-                    </button>
-                  )}
+                  {(() => {
+                    const matchedLegVehicle =
+                      leg.liveVehicleId && (vehicleMap.size === 0 || vehicleMap.has(leg.liveVehicleId))
+                        ? vehicleMap.get(leg.liveVehicleId) ?? null
+                        : null;
+                    const hasTrackableLive = Boolean(leg.liveVehicleId) && (vehicleMap.size === 0 || Boolean(matchedLegVehicle));
+                    const isFreshLeg = matchedLegVehicle ? matchedLegVehicle.freshness === 'fresh' : hasTrackableLive;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => onTrackLive(hasTrackableLive ? leg.liveVehicleId! : null, leg)}
+                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                          isFreshLeg
+                            ? 'bg-[#B83208] text-white hover:bg-[#962706]'
+                            : hasTrackableLive
+                              ? 'bg-[#F97316] text-white hover:opacity-95'
+                              : 'border border-[#E9DAC8] bg-[#FFF8ED] text-[#65564F] hover:border-[#B83208] hover:text-[#B83208]'
+                        }`}
+                      >
+                        <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {t(language, 'trackLiveBtn')}
+                          {hasTrackableLive && leg.liveSpeedKmh != null
+                            ? ` (${leg.liveSpeedKmh.toFixed(0)} km/h)`
+                            : !hasTrackableLive
+                              ? ` · ${language === 'te' ? 'షెడ్యూల్' : 'Schedule'}`
+                              : ''}
+                        </span>
+                      </button>
+                    );
+                  })()}
                   <button
                     type="button"
                     onClick={() => onViewRoute(leg)}

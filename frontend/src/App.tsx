@@ -138,6 +138,7 @@ export function App() {
   const [selectedCategories, setSelectedCategories] = useState<BusCategory[]>([]);
   const [freshnessFilter, setFreshnessFilter] = useState<FreshnessFilter>('all');
   const [motionFilter, setMotionFilter] = useState<'all' | 'moving' | 'stationary' | 'unknown' | 'delayed' | 'unavailable'>('all');
+  const [acOnly, setAcOnly] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('2d');
   const [coach3DOpen, setCoach3DOpen] = useState(false);
   const [mapHint, setMapHint] = useState<string | null>(null);
@@ -226,8 +227,9 @@ export function App() {
       categories: selectedCategories,
       freshness: freshnessFilter,
       motionFilter,
+      acOnly,
     });
-  }, [vehicles, availableVehicles, searchQuery, selectedCategories, freshnessFilter, motionFilter]);
+  }, [vehicles, availableVehicles, searchQuery, selectedCategories, freshnessFilter, motionFilter, acOnly]);
 
   const selectedBus = useMemo(
     () => availableVehicles.find((bus) => bus.vehicleId === selectedVehicleId) ?? null,
@@ -300,6 +302,7 @@ export function App() {
     setSelectedCategories([]);
     setFreshnessFilter('all');
     setMotionFilter('all');
+    setAcOnly(false);
   };
 
   const handleSelectBus = (bus: VehicleObservation) => {
@@ -481,10 +484,16 @@ export function App() {
     }
   };
 
-  const handleTrackLiveJourneyBus = (vehicleId: string, tripId: string, routeId: string) => {
-    fitOnLoadVehicleRef.current = vehicleId;
-    setSelectedVehicleId(vehicleId);
-    setIsFollowing(true);
+  const handleTrackLiveJourneyBus = (vehicleId: string | null, tripId: string, routeId: string) => {
+    if (vehicleId) {
+      fitOnLoadVehicleRef.current = vehicleId;
+      setSelectedVehicleId(vehicleId);
+      setIsFollowing(true);
+    } else {
+      fitOnLoadVehicleRef.current = null;
+      setSelectedVehicleId(null);
+      setIsFollowing(false);
+    }
     if (tripId && tripId !== 'walk') {
       void fetchTripDetail(tripId)
         .catch(() => (routeId ? fetchRouteDetail(routeId) : null))
@@ -501,6 +510,18 @@ export function App() {
         setRouteOverlay(detail);
         setRouteFitToken((n) => n + 1);
       });
+    }
+    if (isDesktop) {
+      setCoach3DOpen(false);
+      setActiveTab('radar');
+      const nextUrl = vehicleId
+        ? `/live?bus=${encodeURIComponent(vehicleId)}`
+        : routeId
+          ? `/live?route=${encodeURIComponent(routeId)}`
+          : '/live';
+      if (window.location.pathname + window.location.search !== nextUrl) {
+        window.history.pushState(null, '', nextUrl);
+      }
     }
   };
 
@@ -640,6 +661,8 @@ export function App() {
                 recentStops={recentStops}
                 savedItems={savedItems}
                 vehicles={vehicles}
+                liveStats={liveStats}
+                connectionState={connectionState}
                 onUpdateDraft={setMobileDraft}
                 onRemoveSavedItem={removeItem}
                 onSelectSavedItem={handleSelectSavedItem}
@@ -679,6 +702,7 @@ export function App() {
                 onDeleteRecentJourney={removeJourney}
                 onOpenLiveMap={() => mobileNavigate('/live')}
                 onOpenNearbyStops={() => mobileNavigate('/nearby')}
+                onOpenRecentJourneys={() => mobileNavigate('/recent')}
               />
             )}
 
@@ -729,6 +753,7 @@ export function App() {
                 searchQuery={searchQuery}
                 selectedCategories={selectedCategories}
                 motionFilter={motionFilter}
+                acOnly={acOnly}
                 viewMode={viewMode}
                 vehicles={vehicles}
                 filteredVehicles={filteredVehicles}
@@ -744,8 +769,12 @@ export function App() {
                 mapRef={mapRef}
                 onSearchChange={setSearchQuery}
                 onToggleCategory={toggleCategory}
-                onClearCategories={() => setSelectedCategories([])}
+                onClearCategories={() => {
+                  setSelectedCategories([]);
+                  setAcOnly(false);
+                }}
                 onChangeMotionFilter={setMotionFilter}
+                onToggleAcOnly={() => setAcOnly((prev) => !prev)}
                 onToggleViewMode={() => setViewMode((prev) => (prev === '2d' ? '3d' : '2d'))}
                 onSelectBus={handleSelectBus}
                 onSelectBusById={handleSelectBusById}
@@ -971,6 +1000,8 @@ export function App() {
               theme={theme}
               viewMode={viewMode}
               vehicles={availableVehicles}
+              liveStats={liveStats}
+              connectionState={connectionState}
               savedItems={savedItems}
               selectedBus={selectedBus}
               selectedBusRoute={selectedBusRoute}
@@ -999,6 +1030,13 @@ export function App() {
               onClearRouteOverlay={handleClearRouteOverlay}
               onRetryFeed={() => void refreshNow()}
               onOpenAttribution={() => setAttributionOpen(true)}
+              onOpenLiveRadar={() => {
+                setCoach3DOpen(false);
+                setActiveTab('radar');
+                if (window.location.pathname !== '/live') {
+                  window.history.pushState(null, '', '/live');
+                }
+              }}
               onOpenTransitExplorer={handleOpenTransitExplorer}
               onOpen3DCoach={() => setCoach3DOpen(true)}
               onViewJourneyRoute={(tripId, routeId) => void handleViewJourneyRoute(tripId, routeId)}
@@ -1023,6 +1061,7 @@ export function App() {
               selectedCategories={selectedCategories}
               freshnessFilter={freshnessFilter}
               motionFilter={motionFilter}
+              acOnly={acOnly}
               isFollowing={isFollowing}
               isSaved={isSelectedBusSaved}
               usingCachedSnapshot={usingCachedSnapshot}
@@ -1032,9 +1071,13 @@ export function App() {
               mapRef={mapRef}
               onSearchChange={setSearchQuery}
               onToggleCategory={toggleCategory}
-              onClearCategories={() => setSelectedCategories([])}
+              onClearCategories={() => {
+                setSelectedCategories([]);
+                setAcOnly(false);
+              }}
               onChangeFreshness={setFreshnessFilter}
               onChangeMotionFilter={setMotionFilter}
+              onToggleAcOnly={() => setAcOnly((prev) => !prev)}
               onClearAllFilters={clearAllFilters}
               onSelectBus={handleSelectBus}
               onSelectBusById={handleSelectBusById}

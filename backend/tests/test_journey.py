@@ -399,6 +399,7 @@ def test_single_daily_calendar_flags_unconfirmed_and_repeated_stop_pair(
 
     monkeypatch.setattr(gtfs_db, "settings", replace(gtfs_db.settings, database_url=f"sqlite:///{db_path}"))
     monkeypatch.setattr("app.api.journey.feed_cache.get_live_vehicles", _empty_live_snapshot)
+    monkeypatch.setattr("app.services.journey_service.now_ist", lambda ref=None: ref or now_ist_dt)
     client = TestClient(app)
     api_resp = client.get("/api/v1/journey/search?from_stop=6021&to_stop=14911&journey_date=2026-12-30")
     assert api_resp.status_code == 200

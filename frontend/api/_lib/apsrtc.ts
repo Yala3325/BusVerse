@@ -17,7 +17,7 @@ export const CACHE_TTL_SECONDS = 30;
 export const STALE_REVALIDATE_SECONDS = 60;
 export const EDGE_CACHE_HEADER = `public, s-maxage=${CACHE_TTL_SECONDS}, stale-while-revalidate=${STALE_REVALIDATE_SECONDS}`;
 
-const FRESH_THRESHOLD_SEC = 120;
+const FRESH_THRESHOLD_SEC = 180;
 const STALE_THRESHOLD_SEC = 600;
 const REQUEST_TIMEOUT_MS = 8500;
 const MIN_LAT = 8.0;

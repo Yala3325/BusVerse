@@ -40,6 +40,7 @@ import { type SelectedVehiclePosition, VehicleMotionEngine } from '@/utils/vehic
 import { ErrorBanner } from './StateViews';
 
 const BUS_SOURCE_ID = 'busverse-vehicles';
+const BUS_VIEWPORT_SOURCE_ID = 'busverse-viewport-vehicles';
 const ROUTE_OVERLAY_SOURCE_ID = 'busverse-route-overlay';
 const RANGE_CIRCLE_SOURCE_ID = 'busverse-range-circle';
 
@@ -144,6 +145,7 @@ export interface RadarViewportHandle {
   zoomIn: () => void;
   zoomOut: () => void;
   resetView: () => void;
+  fitAllBuses: () => void;
   flyToLocation: (longitude: number, latitude: number, zoom?: number, showUserPin?: boolean) => void;
 }
 
@@ -165,6 +167,7 @@ interface RadarViewportProps {
   routeFitToken?: number;
   bottomPaddingPx?: number;
   rangeCenter?: { longitude: number; latitude: number } | null;
+  filterByRange?: boolean;
   isFollowing: boolean;
   usingCachedSnapshot?: boolean;
   feedErrorMessage: string | null;
@@ -458,8 +461,15 @@ function attachBusLayers(
       type: 'geojson',
       data: geojson,
       cluster: true,
-      clusterMaxZoom: 11.5,
-      clusterRadius: 46,
+      clusterMaxZoom: 10,
+      clusterRadius: 42,
+    });
+  }
+
+  if (!map.getSource(BUS_VIEWPORT_SOURCE_ID)) {
+    map.addSource(BUS_VIEWPORT_SOURCE_ID, {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] },
     });
   }
 
@@ -468,9 +478,10 @@ function attachBusLayers(
       id: 'bus-clusters',
       type: 'circle',
       source: BUS_SOURCE_ID,
+      maxzoom: 10.5,
       filter: ['has', 'point_count'],
       paint: {
-        'circle-color': ['step', ['get', 'point_count'], '#B83208', 100, '#41091B'],
+        'circle-color': ['step', ['get', 'point_count'], '#B83208', 50, '#962706', 200, '#41091B'],
         'circle-radius': ['step', ['get', 'point_count'], 15, 50, 19, 250, 24],
         'circle-stroke-width': 2,
         'circle-stroke-color': '#FFF9F0',
@@ -483,9 +494,10 @@ function attachBusLayers(
       id: 'bus-cluster-count',
       type: 'symbol',
       source: BUS_SOURCE_ID,
+      maxzoom: 10.5,
       filter: ['has', 'point_count'],
       layout: {
-        'text-field': ['get', 'point_count_abbreviated'],
+        'text-field': ['to-string', ['get', 'point_count_abbreviated']],
         'text-font': fontStack,
         'text-size': 11.5,
       },
@@ -495,13 +507,35 @@ function attachBusLayers(
     });
   }
 
+  // Isolated unclustered buses at low overview zoom (<10.5)
+  if (!map.getLayer('bus-cluster-singles')) {
+    map.addLayer({
+      id: 'bus-cluster-singles',
+      type: 'symbol',
+      source: BUS_SOURCE_ID,
+      maxzoom: 10.5,
+      filter: ['!', ['has', 'point_count']],
+      layout: {
+        'icon-image': ['coalesce', ['get', 'iconId'], 'bus-svg-default'],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 5, 0.24, 7, 0.3, 10, 0.44],
+        'icon-rotate': ['to-number', ['get', 'bearing'], 0],
+        'icon-rotation-alignment': 'map',
+        'icon-allow-overlap': true,
+      },
+      paint: {
+        'icon-opacity': ['case', ['==', ['get', 'freshness'], 'stale'], 0.72, 1],
+      },
+    });
+  }
+
   // Warm orange halo around selected bus
   if (!map.getLayer('bus-selected-halo')) {
     map.addLayer({
       id: 'bus-selected-halo',
       type: 'circle',
-      source: BUS_SOURCE_ID,
-      filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'isSelected'], true]],
+      source: BUS_VIEWPORT_SOURCE_ID,
+      minzoom: 10.5,
+      filter: ['==', ['get', 'isSelected'], true],
       paint: {
         'circle-radius': 24,
         'circle-color': 'rgba(255, 100, 60, 0.2)',
@@ -511,31 +545,29 @@ function attachBusLayers(
     });
   }
 
-  // Unified realistic top-view miniature SVG bus layer for ALL unclustered vehicles (Zoom 5..19 proportional scaling)
+  // High-FPS unclustered viewport miniature SVG vehicles at zoom >= 10.5 (never stalls Supercluster)
   if (!map.getLayer('bus-unclustered-vehicles')) {
     map.addLayer({
       id: 'bus-unclustered-vehicles',
       type: 'symbol',
-      source: BUS_SOURCE_ID,
-      filter: ['!', ['has', 'point_count']],
+      source: BUS_VIEWPORT_SOURCE_ID,
+      minzoom: 10.5,
       layout: {
         'icon-image': ['coalesce', ['get', 'iconId'], 'bus-svg-default'],
         'icon-size': [
           'interpolate',
           ['linear'],
           ['zoom'],
-          6,
-          ['case', ['==', ['get', 'isSelected'], true], 0.34, 0.28],
-          10,
-          ['case', ['==', ['get', 'isSelected'], true], 0.52, 0.44],
+          10.5,
+          0.48,
           13,
-          ['case', ['==', ['get', 'isSelected'], true], 0.74, 0.62],
+          0.64,
           16,
-          ['case', ['==', ['get', 'isSelected'], true], 0.98, 0.82],
+          0.86,
           19,
-          ['case', ['==', ['get', 'isSelected'], true], 1.18, 0.98],
+          1.05,
         ],
-        'icon-rotate': ['coalesce', ['get', 'bearing'], 0],
+        'icon-rotate': ['to-number', ['get', 'bearing'], 0],
         'icon-rotation-alignment': 'map',
         'icon-allow-overlap': true,
       },
@@ -550,14 +582,14 @@ function attachBusLayers(
     map.addLayer({
       id: 'bus-category-labels',
       type: 'symbol',
-      source: BUS_SOURCE_ID,
-      filter: ['all', ['!', ['has', 'point_count']], ['!=', ['get', 'isSelected'], true]],
-      minzoom: 11.2,
+      source: BUS_VIEWPORT_SOURCE_ID,
+      filter: ['!=', ['get', 'isSelected'], true],
+      minzoom: 11.4,
       layout: {
         'icon-image': BUS_LABEL_BG_ID,
         'icon-text-fit': 'both',
         'icon-text-fit-padding': [3, 7, 3, 7],
-        'text-field': ['get', 'categoryLabel'],
+        'text-field': ['to-string', ['get', 'categoryLabel']],
         'text-font': fontStack,
         'text-size': 12,
         'text-offset': [1.7, 0],
@@ -592,6 +624,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       routeFitToken = 0,
       bottomPaddingPx = 0,
       rangeCenter = null,
+      filterByRange = false,
       isFollowing,
       usingCachedSnapshot = false,
       feedErrorMessage,
@@ -655,17 +688,19 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       return AP_CENTER;
     });
 
-    // Restrict map vehicles strictly to real available buses within 30 km of activeRangeCenter.
+    // Render ALL vehicles on statewide map unless filterByRange === true (explicit Nearby scope)
     const nearVehicles = useMemo(
       () =>
-        filterVehiclesWithinRange(
-          vehicles,
-          activeRangeCenter[0],
-          activeRangeCenter[1],
-          NEAR_BUS_RANGE_METERS,
-          selectedVehicleId,
-        ),
-      [vehicles, activeRangeCenter, selectedVehicleId],
+        filterByRange
+          ? filterVehiclesWithinRange(
+              vehicles,
+              activeRangeCenter[0],
+              activeRangeCenter[1],
+              NEAR_BUS_RANGE_METERS,
+              selectedVehicleId,
+            )
+          : vehicles,
+      [filterByRange, vehicles, activeRangeCenter, selectedVehicleId],
     );
 
     languageRef.current = language;
@@ -695,8 +730,10 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
     );
     const latestGeoJsonRef = useRef(initialGeoJson);
     const latestRouteGeoJsonRef = useRef(buildRouteOverlayGeoJson(routeOverlay, null));
-    const latestRangeGeoJsonRef = useRef(
-      buildRangeCircleGeoJson(activeRangeCenter[0], activeRangeCenter[1]),
+    const latestRangeGeoJsonRef = useRef<GeoJSON.FeatureCollection<GeoJSON.Polygon>>(
+      filterByRange
+        ? buildRangeCircleGeoJson(activeRangeCenter[0], activeRangeCenter[1])
+        : { type: 'FeatureCollection', features: [] },
     );
 
     const [isLoading, setIsLoading] = useState(true);
@@ -719,16 +756,41 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         },
         resetView: () => {
           cameraBusyUntilRef.current = performance.now() + 650;
-          const targetCenter: [number, number] = rangeCenter
-            ? [rangeCenter.longitude, rangeCenter.latitude]
-            : AP_CENTER;
+          const targetCenter: [number, number] =
+            filterByRange && rangeCenter
+              ? [rangeCenter.longitude, rangeCenter.latitude]
+              : AP_CENTER;
           setActiveRangeCenter(targetCenter);
           mapRef.current?.flyTo({
             center: targetCenter,
-            zoom: 10.6,
+            zoom: filterByRange ? 10.6 : AP_DEFAULT_ZOOM,
             pitch: viewMode === '3d' ? 52 : 0,
             bearing: 0,
             duration: 600,
+          });
+        },
+        fitAllBuses: () => {
+          const map = mapRef.current;
+          if (!map) return;
+          cameraBusyUntilRef.current = performance.now() + 700;
+          const pts = vehiclesRef.current.filter(
+            (v) => v.latitude !== null && v.longitude !== null,
+          );
+          if (pts.length === 0) {
+            map.flyTo({ center: AP_CENTER, zoom: AP_DEFAULT_ZOOM, bearing: 0, duration: 550 });
+            return;
+          }
+          const bounds = new maplibregl.LngLatBounds(
+            [pts[0].longitude!, pts[0].latitude!],
+            [pts[0].longitude!, pts[0].latitude!],
+          );
+          for (const p of pts) {
+            bounds.extend([p.longitude!, p.latitude!]);
+          }
+          map.fitBounds(bounds, {
+            padding: { top: 48, right: 64, bottom: Math.max(48, bottomPaddingRef.current), left: 48 },
+            maxZoom: 12,
+            duration: 650,
           });
         },
         flyToLocation: (longitude: number, latitude: number, zoom = 11.2, showUserPin = false) => {
@@ -784,7 +846,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
 
       const initCenter = savedCameraRef.current?.center ?? activeRangeCenter;
       const initZoom =
-        savedCameraRef.current?.zoom ?? (endpointMarkers || routeOverlay ? AP_DEFAULT_ZOOM : 10.6);
+        savedCameraRef.current?.zoom ?? (filterByRange ? 10.6 : AP_DEFAULT_ZOOM);
       const initBearing = savedCameraRef.current?.bearing ?? 0;
       const initPitch = savedCameraRef.current?.pitch ?? (viewMode === '3d' ? 52 : 0);
 
@@ -853,22 +915,73 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         }
         setIsLoading(false);
         setMapError(null);
+        setCurrentZoom(Number(map.getZoom().toFixed(1)));
+        const freshFrame = motionEngineRef.current.sampleFrame(
+          vehiclesRef.current,
+          selectedVehicleIdRef.current,
+          routeOverlayRef.current,
+          performance.now(),
+        );
+        latestGeoJsonRef.current = freshFrame.geoJson;
         attachBusLayers(
           map,
           latestGeoJsonRef.current,
           latestRouteGeoJsonRef.current,
           latestRangeGeoJsonRef.current,
         );
+        const busSrc = map.getSource(BUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        busSrc?.setData(freshFrame.geoJson);
+        const vpSrc = map.getSource(BUS_VIEWPORT_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        if (vpSrc && map.getZoom() >= 10.2) {
+          const b = map.getBounds();
+          vpSrc.setData({
+            type: 'FeatureCollection',
+            features: freshFrame.geoJson.features.filter((f) => {
+              const [lng, lat] = f.geometry.coordinates;
+              return (
+                lng >= b.getWest() - 0.15 &&
+                lng <= b.getEast() + 0.15 &&
+                lat >= b.getSouth() - 0.15 &&
+                lat <= b.getNorth() + 0.15
+              );
+            }),
+          });
+        }
       };
 
       const handleStyleLoad = () => {
         setMapError(null);
+        const freshFrame = motionEngineRef.current.sampleFrame(
+          vehiclesRef.current,
+          selectedVehicleIdRef.current,
+          routeOverlayRef.current,
+          performance.now(),
+        );
+        latestGeoJsonRef.current = freshFrame.geoJson;
         attachBusLayers(
           map,
           latestGeoJsonRef.current,
           latestRouteGeoJsonRef.current,
           latestRangeGeoJsonRef.current,
         );
+        const busSrc = map.getSource(BUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        busSrc?.setData(freshFrame.geoJson);
+        const vpSrc = map.getSource(BUS_VIEWPORT_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        if (vpSrc && map.getZoom() >= 10.2) {
+          const b = map.getBounds();
+          vpSrc.setData({
+            type: 'FeatureCollection',
+            features: freshFrame.geoJson.features.filter((f) => {
+              const [lng, lat] = f.geometry.coordinates;
+              return (
+                lng >= b.getWest() - 0.15 &&
+                lng <= b.getEast() + 0.15 &&
+                lat >= b.getSouth() - 0.15 &&
+                lat <= b.getNorth() + 0.15
+              );
+            }),
+          });
+        }
       };
 
       const handleZoom = () => {
@@ -955,7 +1068,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
 
       const handleVehicleClick = (event: maplibregl.MapMouseEvent) => {
         const features = map.queryRenderedFeatures(event.point, {
-          layers: ['bus-unclustered-vehicles', 'bus-category-labels'],
+          layers: ['bus-cluster-singles', 'bus-unclustered-vehicles', 'bus-category-labels'],
         });
         const vehicleId = features[0]?.properties?.vehicleId as string | undefined;
         if (vehicleId) {
@@ -971,9 +1084,15 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       };
 
       map.on('click', 'bus-clusters', handleClusterClick);
+      map.on('click', 'bus-cluster-singles', handleVehicleClick);
       map.on('click', 'bus-unclustered-vehicles', handleVehicleClick);
       map.on('click', 'bus-category-labels', handleVehicleClick);
-      for (const layer of ['bus-clusters', 'bus-unclustered-vehicles', 'bus-category-labels']) {
+      for (const layer of [
+        'bus-clusters',
+        'bus-cluster-singles',
+        'bus-unclustered-vehicles',
+        'bus-category-labels',
+      ]) {
         map.on('mouseenter', layer, setPointer);
         map.on('mouseleave', layer, resetPointer);
       }
@@ -1034,20 +1153,22 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         userMarkerRef.current = new maplibregl.Marker({ element: dot });
       }
       userMarkerRef.current.setLngLat(next).addTo(map);
-      if (!selectedVehicleIdRef.current && !routeOverlayRef.current && !endpointMarkers) {
+      if (filterByRange && !selectedVehicleIdRef.current && !routeOverlayRef.current && !endpointMarkers) {
         map.flyTo({ center: next, zoom: 10.8, duration: 600 });
       }
-    }, [rangeCenter?.longitude, rangeCenter?.latitude]);
+    }, [rangeCenter?.longitude, rangeCenter?.latitude, filterByRange]);
 
-    // Update the dashed 30 km boundary ring GeoJSON whenever activeRangeCenter changes.
+    // Update the dashed 30 km boundary ring GeoJSON whenever activeRangeCenter or filterByRange changes.
     useEffect(() => {
-      const circle = buildRangeCircleGeoJson(activeRangeCenter[0], activeRangeCenter[1]);
+      const circle: GeoJSON.FeatureCollection<GeoJSON.Polygon> = filterByRange
+        ? buildRangeCircleGeoJson(activeRangeCenter[0], activeRangeCenter[1])
+        : { type: 'FeatureCollection', features: [] };
       latestRangeGeoJsonRef.current = circle;
       const src = mapRef.current?.getSource(RANGE_CIRCLE_SOURCE_ID) as
         | maplibregl.GeoJSONSource
         | undefined;
       src?.setData(circle);
-    }, [activeRangeCenter]);
+    }, [activeRangeCenter, filterByRange]);
 
     // Prefetch and cache verified GTFS shapes for visible moving buses in viewport.
     useEffect(() => {
@@ -1105,6 +1226,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         !usingCachedSnapshot,
       );
       let rafId = 0;
+      let lastClusterPushMs = -Infinity;
       let lastFullPushMs = -Infinity;
       let lastRouteSplitMs = -Infinity;
 
@@ -1157,13 +1279,35 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
 
         const map = mapRef.current;
         if (map) {
-          const zoom = map.getZoom();
-          const minInterval = zoom >= 10.5 ? 160 : 400;
-          if (force || nowMs - lastFullPushMs >= minInterval) {
-            lastFullPushMs = nowMs;
+          // Cluster source is rebuilt ONLY on explicit/snapshot changes or every >=4s (prevents cancelling Supercluster workers).
+          if (force || nowMs - lastClusterPushMs >= 4000) {
+            lastClusterPushMs = nowMs;
             const busSource = map.getSource(BUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
             if (busSource) {
               busSource.setData(frame.geoJson);
+            }
+          }
+
+          // Unclustered viewport source updates smoothly at >=220ms whenever zoomed in >=10.2 without Supercluster lag.
+          const zoom = map.getZoom();
+          if (zoom >= 10.2 && (force || nowMs - lastFullPushMs >= 220)) {
+            lastFullPushMs = nowMs;
+            const vpSource = map.getSource(BUS_VIEWPORT_SOURCE_ID) as
+              | maplibregl.GeoJSONSource
+              | undefined;
+            if (vpSource) {
+              const b = map.getBounds();
+              const padDeg = 0.15;
+              const vpFeatures = frame.geoJson.features.filter((f) => {
+                const [lng, lat] = f.geometry.coordinates;
+                return (
+                  lng >= b.getWest() - padDeg &&
+                  lng <= b.getEast() + padDeg &&
+                  lat >= b.getSouth() - padDeg &&
+                  lat <= b.getNorth() + padDeg
+                );
+              });
+              vpSource.setData({ type: 'FeatureCollection', features: vpFeatures });
             }
           }
 
@@ -1315,7 +1459,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         document.removeEventListener('visibilitychange', handleVisibility);
         if (rafId) window.cancelAnimationFrame(rafId);
       };
-    }, [nearVehicles, selectedVehicleId, routeOverlay, shapeRevision, usingCachedSnapshot]);
+    }, [nearVehicles, selectedVehicleId, routeOverlay, shapeRevision, usingCachedSnapshot, viewportMoveToken]);
 
     // Update cleared route overlay cleanly when routeOverlay resets to null
     useEffect(() => {
@@ -1502,12 +1646,14 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         )}
 
         {!endpointMarkers && !mapError && (
-          <div className="pointer-events-none absolute right-16 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-[#E9DAC8] bg-[#FFFAF3]/95 px-2.5 py-1 text-[11px] font-bold text-[#41091B] shadow-sm backdrop-blur-sm">
-            <span className="h-2 w-2 rounded-full bg-[#15803D]" aria-hidden="true" />
+          <div className="pointer-events-none absolute right-16 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-[#E9DAC8] bg-[#FFFFFF]/95 px-2.5 py-1 text-[11px] font-bold text-[#3D0718] shadow-sm backdrop-blur-sm">
+            <span className="h-2 w-2 rounded-full bg-[#16803C]" aria-hidden="true" />
             <span>
-              {language === 'te'
-                ? `${NEAR_BUS_RANGE_KM} కి.మీ పరిధి · ${nearVehicles.length}`
-                : `${NEAR_BUS_RANGE_KM} km range · ${nearVehicles.length}`}
+              {filterByRange
+                ? language === 'te'
+                  ? `${NEAR_BUS_RANGE_KM} కి.మీ · ${nearVehicles.length}`
+                  : `Nearby ${NEAR_BUS_RANGE_KM} km · ${nearVehicles.length}`
+                : `${t(language, 'liveBusesStatLabel')} · ${nearVehicles.length.toLocaleString()}`}
             </span>
           </div>
         )}
@@ -1516,14 +1662,18 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
           <div className="absolute left-3 top-3 z-20 flex items-center gap-3 rounded-lg border border-bv-border bg-bv-surface px-3.5 py-2.5 text-xs shadow-md">
             <div>
               <p className="font-semibold text-bv-text">
-                {language === 'te'
-                  ? `${NEAR_BUS_RANGE_KM} కి.మీ పరిధిలో బస్సులు లేవు`
-                  : `No available buses within ${NEAR_BUS_RANGE_KM} km`}
+                {filterByRange
+                  ? language === 'te'
+                    ? `${NEAR_BUS_RANGE_KM} కి.మీ పరిధిలో బస్సులు లేవు`
+                    : `No buses within ${NEAR_BUS_RANGE_KM} km`
+                  : t(language, 'noResultsTitle')}
               </p>
               <p className="text-bv-muted">
-                {language === 'te'
-                  ? 'మ్యాప్‌ను సమీప పట్టణం వైపు జరపండి లేదా రీసెట్ చేయండి.'
-                  : 'Pan the map toward a town or tap Reset to recenter.'}
+                {filterByRange
+                  ? language === 'te'
+                    ? 'అన్ని రాష్ట్ర బస్సులను చూడటానికి "అన్ని బస్సులు" ఎంచుకోండి.'
+                    : 'Switch to All Buses or pan to a town.'
+                  : t(language, 'noResultsBody')}
               </p>
             </div>
             <button

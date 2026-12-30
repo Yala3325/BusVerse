@@ -14,7 +14,13 @@ import { useState } from 'react';
 import { BusPhoto } from '@/components/BusPhoto';
 import type { DelayPrediction, Language, RouteDetail, VehicleObservation } from '@/types/transit';
 import { computeVerifiedArrivalCountdown } from '@/utils/arrivalCountdown';
-import { getBusAmenities, getBusBadgeColor, getBusCategory, normalizeBusType } from '@/utils/busCategories';
+import {
+  formatVehicleCorridor,
+  getBusAmenities,
+  getBusBadgeColor,
+  getBusCategory,
+  normalizeBusType,
+} from '@/utils/busCategories';
 import { t } from '@/utils/i18n';
 import { computeTripProgress } from '@/utils/roadMatch';
 
@@ -66,12 +72,8 @@ export function SelectedBusCard({
   const [expanded, setExpanded] = useState(false);
   const unknown = t(language, 'unknownValue');
 
-  const routeOriginDest =
-    bus.routeOrigin && bus.routeDestination
-      ? `${bus.routeOrigin} → ${bus.routeDestination}`
-      : busRoute?.route.originStop && busRoute?.route.destinationStop
-        ? `${busRoute.route.originStop} → ${busRoute.route.destinationStop}`
-        : busRoute?.route.longName || unknown;
+  const notReported = t(language, 'notReportedLabel');
+  const routeOriginDest = formatVehicleCorridor(bus, busRoute, language);
 
   const speedText = bus.speedKmh !== null ? `${bus.speedKmh.toFixed(1)} km/h` : unknown;
   const normCategory = normalizeBusType(bus.rawServiceType ?? bus.busCategory, {
@@ -153,7 +155,7 @@ export function SelectedBusCard({
               </span>
             </div>
             <p className="mt-1 truncate text-xs font-bold text-bv-text">
-              {bus.registrationNumber ?? bus.depot ?? unknown}
+              {bus.registrationNumber ?? bus.depot ?? notReported}
             </p>
             <p className="truncate text-xs font-medium text-bv-muted" title={routeOriginDest}>
               {routeOriginDest}
@@ -209,7 +211,7 @@ export function SelectedBusCard({
             <div>
               <p className="text-[11px] text-bv-muted">{t(language, 'fieldNextStop')}</p>
               <p className="truncate font-semibold text-bv-text">
-                {bus.upcomingStopName ?? nextStopObj?.stopName ?? unknown}
+                {bus.upcomingStopName ?? nextStopObj?.stopName ?? notReported}
               </p>
             </div>
             <div>
@@ -284,12 +286,12 @@ export function SelectedBusCard({
           aria-pressed={isFollowing}
           className={`flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-45 ${
             isFollowing
-              ? 'bg-[#F97316] text-white'
-              : 'bg-[#0645E8] text-white hover:opacity-95'
+              ? 'bg-[#3D0718] text-white'
+              : 'bg-[#B83208] text-white hover:bg-[#962706]'
           }`}
         >
           <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{isFollowing ? t(language, 'followingBus') : t(language, 'followBus')}</span>
+          <span>{isFollowing ? t(language, 'exitFollowBtn') : t(language, 'followBus')}</span>
         </button>
 
         <button

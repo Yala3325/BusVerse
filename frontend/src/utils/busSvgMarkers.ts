@@ -257,14 +257,36 @@ function buildLabelBgCanvas(): ImageData | null {
 function loadImageUrl(url: string, width: number, height: number): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image(width, height);
+    img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
     img.onerror = (err) => reject(err);
     img.src = url;
   });
 }
 
+function rasterizeImageToHiDpiData(
+  img: HTMLImageElement,
+  width: number,
+  height: number,
+  scale = 2,
+): ImageData | HTMLImageElement {
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return img;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return ctx.getImageData(0, 0, canvas.width, canvas.height);
+  } catch {
+    return img;
+  }
+}
+
 /**
- * Loads static /vehicles/*.svg assets (with inline SVG fallback) and registers stretchable
+ * Loads static /vehicles/*.svg assets (with inline SVG fallback), rasterizes to 2x RGBA ImageData
+ * for 100% WebGL compatibility across desktop/mobile browsers, and registers stretchable
  * white label badges & route chevron arrows into MapLibre GL JS.
  */
 export async function registerRealisticBusIcons(map: maplibregl.Map): Promise<void> {
@@ -288,10 +310,11 @@ export async function registerRealisticBusIcons(map: maplibregl.Map): Promise<vo
       const staticImg = await loadImageUrl(spec.assetPath, w, h).catch(() =>
         loadImageUrl(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(buildTopViewBusSvg(spec, w))}`, w, h),
       );
+      const raster = rasterizeImageToHiDpiData(staticImg, w, h, 2);
       if (map.hasImage(spec.iconId)) {
-        map.updateImage(spec.iconId, staticImg);
+        map.updateImage(spec.iconId, raster);
       } else {
-        map.addImage(spec.iconId, staticImg, { pixelRatio: 2 });
+        map.addImage(spec.iconId, raster, { pixelRatio: 2 });
       }
     } catch {
       // Ignore hot unmount race conditions.
@@ -302,10 +325,11 @@ export async function registerRealisticBusIcons(map: maplibregl.Map): Promise<vo
     tasks.push(
       loadImageUrl(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(buildRouteArrowSvg())}`, 24, 24)
         .then((img) => {
+          const raster = rasterizeImageToHiDpiData(img, 24, 24, 2);
           if (map.hasImage(BUS_ARROW_ICON_ID)) {
-            map.updateImage(BUS_ARROW_ICON_ID, img);
+            map.updateImage(BUS_ARROW_ICON_ID, raster);
           } else {
-            map.addImage(BUS_ARROW_ICON_ID, img, { pixelRatio: 2 });
+            map.addImage(BUS_ARROW_ICON_ID, raster, { pixelRatio: 2 });
           }
         })
         .catch(() => {}),
