@@ -45,7 +45,7 @@
 
 ## 3. Live Chrome & Multi-Viewport Verification Results
 
-- **Live Site Inspected (`https://sanchariyatra.vercel.app/` & legacy alias `https://bus-verse.vercel.app/`):** Verified Warm Cream (`rgb(255, 249, 240)` `#FFF9F0`) header (`60px`), Merriweather `900` dark maroon `"Find your bus"` (`#41091B`) with terracotta curved underline and `"మీ ప్రయాణానికి మా తోడు"`, `#B83208` buttons, HTTP `200` on `favicon.ico`, `favicon.svg`, `/images/hero/andhra-landscape.webp`, `/vehicles/*.svg` (all 10 coach variants), and `/images/buses/super-luxury.webp`.
+- **Live Site Inspected (`https://sanchariyatra.vercel.app/` & legacy alias `https://bus-verse.vercel.app/`):** Verified Warm Cream (`rgb(255, 249, 240)` `#FFF9F0`) header (`60px`), Merriweather `900` dark maroon `"Find your bus"` (`#41091B`) with terracotta curved underline and `"మీ ప్రయాణానికి మా తోడు"`, `#B83208` buttons, HTTP `200` on `favicon.ico`, `favicon.svg`, `/images/hero/andhra-landscape.jpg`, `/vehicles/*.svg` (all 10 coach variants), and `/images/buses/super-luxury.webp`.
 - **4 Mobile Screens Verified (`390×844`):**
   - **Screen 1 (`/`):** Hero + overlapping `#FFFAF3` card, live Kadapa/Kalyandurgam autocomplete, swap, Today/Tomorrow, `Find buses`, Quick Actions, `Recent Searches`, and **Telugu (`తెలుగు`)** translation verified cleanly.
   - **Screen 2 (`/results`):** `Kadapa -> KALYANDURGAM` rendered 5 buses with `All (5)`, category badges, large departure serif timings, corridor wrapping, and bottom `Track` + `View route` buttons.

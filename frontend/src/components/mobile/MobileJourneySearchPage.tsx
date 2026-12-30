@@ -274,8 +274,8 @@ export function MobileJourneySearchPage({
       {/* Andhra Pradesh Countryside Hero */}
       <CountrysideHero language={language} />
 
-      {/* Floating Cream Search Card Overlapping Bottom of Hero */}
-      <div className="relative z-20 page-container -mt-8 sm:-mt-10 max-w-lg space-y-5">
+      {/* Floating Cream Search Card Sitting Cleanly Below Hero Road */}
+      <div className="relative z-20 page-container -mt-3 sm:-mt-5 max-w-lg space-y-5">
         <form
           onSubmit={(e) => void handleFindBuses(e)}
           className="rounded-[18px] border border-[#E9DAC8] bg-[#FFFAF3] p-4 shadow-[0_12px_32px_rgba(65,9,27,0.08)] space-y-3.5"
