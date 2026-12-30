@@ -1,15 +1,14 @@
 import type { Language, ThemeMode } from '@/types/transit';
 
-interface BusVerseMarkProps {
-  variant?: ThemeMode;
+interface ManaMitraPinIconProps {
   size?: number;
 }
 
 /**
- * Scalable BusVerse vector mark:
- * Cyan (#00C6D7) location pin, white front-facing bus inside the pin, and white elliptical orbit.
+ * Reusable royal-blue location pin enclosing a white front-facing bus with windshield,
+ * headlights, side mirrors, and wheels (transparent background).
  */
-export function BusVerseMark({ size = 36 }: BusVerseMarkProps) {
+export function ManaMitraPinIcon({ size = 40 }: ManaMitraPinIconProps) {
   return (
     <svg
       width={size}
@@ -19,26 +18,26 @@ export function BusVerseMark({ size = 36 }: BusVerseMarkProps) {
       aria-hidden="true"
       className="shrink-0"
     >
-      <ellipse
-        cx="64"
-        cy="66"
-        rx="49"
-        ry="24"
-        transform="rotate(-16 64 66)"
-        stroke="#FFFFFF"
-        strokeOpacity="0.88"
-        strokeWidth="5"
-      />
       <path
-        d="M64 14C43.5 14 27 30.2 27 50.5C27 74.5 55.2 103.5 61.6 110.2C62.9 111.6 65.1 111.6 66.4 110.2C72.8 103.5 101 74.5 101 50.5C101 30.2 84.5 14 64 14Z"
-        fill="#00C6D7"
+        d="M64 8C38.6 8 18 28.4 18 53.6C18 82.8 53.2 114.2 61.1 120.8C62.8 122.2 65.2 122.2 66.9 120.8C74.8 114.2 110 82.8 110 53.6C110 28.4 89.4 8 64 8Z"
+        fill="#0045EE"
       />
-      <rect x="44" y="33" width="40" height="36" rx="8" fill="#FFFFFF" />
-      <rect x="49.5" y="39" width="29" height="13.5" rx="3" fill="#061D34" />
-      <circle cx="52.5" cy="60.5" r="3" fill="#0952D9" />
-      <circle cx="75.5" cy="60.5" r="3" fill="#0952D9" />
-      <rect x="57.5" y="59" width="13" height="3" rx="1.5" fill="#00C6D7" />
-      <path d="M50.5 69.5v4.5M77.5 69.5v4.5" stroke="#FFFFFF" strokeWidth="3.5" strokeLinecap="round" />
+      <rect x="33" y="42" width="6" height="12" rx="3" fill="#FFFFFF" />
+      <rect x="89" y="42" width="6" height="12" rx="3" fill="#FFFFFF" />
+      <rect x="40" y="28" width="48" height="46" rx="11" fill="#FFFFFF" />
+      <rect x="45.5" y="34" width="37" height="17" rx="4.5" fill="#081733" />
+      <path
+        d="M50 37.5H78"
+        stroke="#EAF3FF"
+        strokeOpacity="0.45"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+      <circle cx="50" cy="61" r="4" fill="#0045EE" />
+      <circle cx="78" cy="61" r="4" fill="#0045EE" />
+      <rect x="56.5" y="59.5" width="15" height="3.2" rx="1.6" fill="#64748B" fillOpacity="0.5" />
+      <rect x="46" y="73.5" width="8.5" height="6.5" rx="3" fill="#FFFFFF" />
+      <rect x="73.5" y="73.5" width="8.5" height="6.5" rx="3" fill="#FFFFFF" />
     </svg>
   );
 }
@@ -51,41 +50,44 @@ interface BrandLogoProps {
 }
 
 /**
- * BusVerse brand lockup featuring "Bus" in white + "Verse" in cyan (#00C6D7) on dark navy headers.
+ * ManaMitra horizontal logo lockup:
+ * Blue pin bus symbol + bold wordmark ("Mana" #081733, "Mitra" #0045EE) / "మన మిత్ర".
  */
 export function BrandLogo({
   language,
+  theme = 'light',
   compact = false,
-  onDarkHeader = true,
+  onDarkHeader = false,
 }: BrandLogoProps) {
+  const isDarkSurface = onDarkHeader || theme === 'dark';
   return (
     <div className="flex items-center gap-2.5 min-w-0 shrink-0">
-      <BusVerseMark size={compact ? 32 : 36} />
+      <ManaMitraPinIcon size={compact ? 38 : 44} />
       <div className="min-w-0">
-        <span className="block truncate text-[19px] font-bold leading-none tracking-tight">
+        <span
+          className={`block truncate font-extrabold leading-none tracking-tight ${
+            compact ? 'text-[24px]' : 'text-[24px] sm:text-[26px]'
+          }`}
+        >
           {language === 'te' ? (
             <>
-              <span className={onDarkHeader ? 'text-white' : 'text-[#102442] dark:text-white'}>
-                బస్
-              </span>
-              <span className="text-[#00C6D7]">వర్స్</span>
+              <span className={isDarkSurface ? 'text-white' : 'text-[#081733]'}>మన </span>
+              <span className={isDarkSurface ? 'text-[#60A5FA]' : 'text-[#0045EE]'}>మిత్ర</span>
             </>
           ) : (
             <>
-              <span className={onDarkHeader ? 'text-white' : 'text-[#102442] dark:text-white'}>
-                Bus
-              </span>
-              <span className="text-[#00C6D7]">Verse</span>
+              <span className={isDarkSurface ? 'text-white' : 'text-[#081733]'}>Mana</span>
+              <span className={isDarkSurface ? 'text-[#60A5FA]' : 'text-[#0045EE]'}>Mitra</span>
             </>
           )}
         </span>
         {!compact && (
           <span
-            className={`mt-0.5 block truncate text-[10px] font-medium leading-tight ${
-              onDarkHeader ? 'text-slate-300' : 'text-bv-muted'
+            className={`mt-0.5 block truncate text-[11px] font-medium leading-tight ${
+              isDarkSurface ? 'text-slate-300' : 'text-[#64748B]'
             }`}
           >
-            {language === 'te' ? 'APSRTC లైవ్ ట్రాకింగ్' : 'APSRTC Bus Tracking'}
+            {language === 'te' ? 'మీ ప్రయాణానికి మా తోడు' : 'Your Travel Companion'}
           </span>
         )}
       </div>

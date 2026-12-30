@@ -72,9 +72,27 @@ export function useRecentSearches() {
     });
   }, []);
 
+  const removeJourney = useCallback((fromQuery: string, toQuery: string) => {
+    const fLower = fromQuery.trim().toLowerCase();
+    const tLower = toQuery.trim().toLowerCase();
+    setRecentJourneys((prev) =>
+      prev.filter(
+        (item) =>
+          !(item.fromQuery.toLowerCase() === fLower && item.toQuery.toLowerCase() === tLower),
+      ),
+    );
+  }, []);
+
   const clearRecentJourneys = useCallback(() => {
     setRecentJourneys([]);
   }, []);
 
-  return { recentJourneys, recentStops, recordJourney, recordStop, clearRecentJourneys };
+  return {
+    recentJourneys,
+    recentStops,
+    recordJourney,
+    recordStop,
+    removeJourney,
+    clearRecentJourneys,
+  };
 }

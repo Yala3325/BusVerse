@@ -1,15 +1,18 @@
-# BusVerse
+# ManaMitra (మన మిత్ర)
 
-**Every Bus. One Universe.**  
-An intelligent, mobile-first APSRTC bus tracking, route exploration, and transit visualization platform for Andhra Pradesh — engineered at ₹0 development & initial deployment cost.
+**మీ ప్రయాణానికి మా తోడు · Your Travel Companion**  
+An independent, mobile-first APSRTC live bus tracking and journey planning platform for Andhra Pradesh — engineered at ₹0 development & initial deployment cost.
+
+> **Disclaimer:** ManaMitra is an independent passenger platform and is not an official government or APSRTC application. Live GPS telemetry is sourced via open Reclaim.city APSRTC feeds (ODbL v1.0).
 
 ---
 
 ## Development Status (All 12 Stages Implemented)
 
-- **Stage 1 — Planning & Architecture:** [PRD](docs/PRD.md), [TRD](docs/TRD.md), [Architecture](docs/ARCHITECTURE.md)
-- **Stage 2 — API Verification:** [API Validation](docs/API_VALIDATION.md)
-- **Stage 3–12 — Full Stack & QA:** [Implementation Plan](docs/IMPLEMENTATION_PLAN.md), [QA & Deployment Guide](docs/QA_DEPLOYMENT.md)
+- **ManaMitra Complete Redesign Report:** [ManaMitra Redesign Report](MANAMITRA_REDESIGN_REPORT.md)
+- **Planning & Architecture:** [PRD](docs/PRD.md), [TRD](docs/TRD.md), [Architecture](docs/ARCHITECTURE.md)
+- **API Verification:** [API Validation](docs/API_VALIDATION.md)
+- **Full Stack & QA:** [Implementation Plan](docs/IMPLEMENTATION_PLAN.md), [QA & Deployment Guide](docs/QA_DEPLOYMENT.md)
 
 ---
 

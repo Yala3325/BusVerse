@@ -244,7 +244,7 @@ function applyReferenceLightMapColors(map: maplibregl.Map): void {
     for (const layer of layers) {
       const id = layer.id;
       if (id === 'background' && layer.type === 'background') {
-        map.setPaintProperty(id, 'background-color', '#F4F5EE');
+        map.setPaintProperty(id, 'background-color', '#F5F6EE');
       } else if (id.startsWith('water') && layer.type === 'fill') {
         map.setPaintProperty(id, 'fill-color', '#A7DCE7');
       } else if (
@@ -350,7 +350,7 @@ function attachBusLayers(
         'circle-radius': 4.8,
         'circle-color': '#FFFFFF',
         'circle-stroke-width': 2.4,
-        'circle-stroke-color': '#0952D9',
+        'circle-stroke-color': '#0045EE',
       },
     });
   }
@@ -372,7 +372,7 @@ function attachBusLayers(
         'text-optional': true,
       },
       paint: {
-        'text-color': '#102442',
+        'text-color': '#081733',
         'text-halo-color': '#FFFFFF',
         'text-halo-width': 2,
       },
@@ -398,7 +398,7 @@ function attachBusLayers(
       source: BUS_SOURCE_ID,
       filter: ['has', 'point_count'],
       paint: {
-        'circle-color': ['step', ['get', 'point_count'], '#0952D9', 100, '#061D34'],
+        'circle-color': ['step', ['get', 'point_count'], '#0045EE', 100, '#081733'],
         'circle-radius': ['step', ['get', 'point_count'], 15, 50, 19, 250, 24],
         'circle-stroke-width': 2,
         'circle-stroke-color': '#FFFFFF',
@@ -913,7 +913,10 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
             !map.isZooming()
           ) {
             const { longitude, latitude, bearing } = frame.selectedPosition;
-            const pad = bottomPaddingRef.current > 0 ? { bottom: bottomPaddingRef.current } : undefined;
+            const pad =
+              bottomPaddingRef.current > 0
+                ? { top: 0, right: 0, bottom: bottomPaddingRef.current, left: 0 }
+                : undefined;
             if (viewModeRef.current === '3d' && bearing !== null) {
               map.jumpTo({ center: [longitude, latitude], bearing, padding: pad });
             } else {
@@ -963,7 +966,10 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
           performance.now() > cameraBusyUntilRef.current &&
           !map.isZooming()
         ) {
-          const pad = bottomPaddingRef.current > 0 ? { bottom: bottomPaddingRef.current } : undefined;
+          const pad =
+            bottomPaddingRef.current > 0
+              ? { top: 0, right: 0, bottom: bottomPaddingRef.current, left: 0 }
+              : undefined;
           if (viewModeRef.current === '3d' && pos.bearing !== null) {
             map.jumpTo({ center: [pos.longitude, pos.latitude], bearing: pos.bearing, padding: pad });
           } else {
@@ -1203,7 +1209,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         )}
 
         {statusMessage && !mapError && !feedErrorMessage && (
-          <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-xs rounded-lg border border-bv-border bg-bv-surface px-3 py-2 text-xs font-medium text-[#0645E8] dark:text-[#00B8CF] shadow-sm">
+          <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-xs rounded-lg border border-bv-border bg-bv-surface px-3 py-2 text-xs font-medium text-[#0045EE] dark:text-[#60A5FA] shadow-sm">
             {statusMessage}
           </div>
         )}
@@ -1217,7 +1223,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
             <button
               type="button"
               onClick={onClearFilters}
-              className="shrink-0 rounded-md bg-[#0645E8] px-2.5 py-1.5 font-semibold text-white hover:opacity-95"
+              className="shrink-0 rounded-md bg-[#0045EE] px-2.5 py-1.5 font-semibold text-white hover:bg-[#0039CC]"
             >
               {t(language, 'clearFilters')}
             </button>
@@ -1225,8 +1231,8 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         )}
 
         {routeOverlay && (
-          <div className="absolute left-4 top-4 z-20 hidden lg:flex items-center gap-2 rounded-lg border border-[#0645E8]/35 bg-bv-surface px-3 py-1.5 text-xs shadow-sm">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#0645E8]" aria-hidden="true" />
+          <div className="absolute left-4 top-4 z-20 hidden lg:flex items-center gap-2 rounded-lg border border-[#0045EE]/35 bg-bv-surface px-3 py-1.5 text-xs shadow-sm">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#0045EE]" aria-hidden="true" />
             <span className="max-w-[260px] truncate font-semibold text-bv-text">
               {(() => {
                 const routeName =
@@ -1256,7 +1262,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
             aria-label={t(language, 'attributionButton')}
             className="inline-flex h-7 items-center gap-1.5 rounded-md border border-bv-border bg-bv-surface px-2.5 text-[11px] font-medium text-bv-muted shadow-sm hover:text-bv-text"
           >
-            <Info className="h-3 w-3 text-[#0645E8] dark:text-[#00B8CF]" aria-hidden="true" />
+            <Info className="h-3 w-3 text-[#0045EE] dark:text-[#60A5FA]" aria-hidden="true" />
             <span>{t(language, 'attributionShort')}</span>
           </button>
           <span className="inline-flex h-7 items-center rounded-md border border-bv-border bg-bv-surface px-2 text-[11px] font-medium text-bv-muted shadow-sm">

@@ -93,7 +93,7 @@ export function SearchBarWithResults({
           onChange={(event) => onChange(event.target.value)}
           placeholder={t(language, 'searchPlaceholder')}
           aria-label={t(language, 'searchPlaceholder')}
-          className="h-9 w-full rounded-lg border border-bv-border bg-bv-bg pl-9 pr-8 text-xs sm:text-sm text-bv-text placeholder:text-bv-muted focus:border-[#0645E8] focus:bg-bv-surface focus:outline-none focus:ring-1 focus:ring-[#0645E8]"
+          className="h-9 w-full rounded-lg border border-bv-border bg-bv-bg pl-9 pr-8 text-xs sm:text-sm text-bv-text placeholder:text-bv-muted focus:border-[#0045EE] focus:bg-bv-surface focus:outline-none focus:ring-1 focus:ring-[#0045EE]"
         />
         {value.length > 0 && (
           <button

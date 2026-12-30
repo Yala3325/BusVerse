@@ -1,14 +1,14 @@
 import { AlertCircle, Bus, RefreshCw } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ThemeMode } from '@/types/transit';
-import { BusVerseMark } from './BrandLogo';
+import { ManaMitraPinIcon } from './BrandLogo';
 
-export function LoadingSkeleton({ label, theme = 'light' }: { label: string; theme?: ThemeMode }) {
+export function LoadingSkeleton({ label }: { label: string; theme?: ThemeMode }) {
   return (
     <div className="flex flex-col justify-center space-y-3 p-5" role="status" aria-label={label}>
       <div className="flex items-center gap-2.5">
         <div className="animate-pulse">
-          <BusVerseMark variant={theme} size={28} />
+          <ManaMitraPinIcon size={28} />
         </div>
         <span className="text-xs font-medium text-bv-muted">{label}</span>
       </div>
@@ -28,7 +28,7 @@ interface EmptyStateProps {
 export function EmptyState({ title, body, icon }: EmptyStateProps) {
   return (
     <div className="flex flex-col items-center justify-center rounded-xl border border-bv-border bg-bv-bg p-6 text-center">
-      <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-[#0645E8]/10 text-[#0645E8] dark:text-[#00B8CF]">
+      <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-[#EAF3FF] text-[#0045EE] dark:bg-white/10 dark:text-[#60A5FA]">
         {icon ?? <Bus className="h-5 w-5" aria-hidden="true" />}
       </div>
       <h3 className="text-sm font-semibold text-bv-text">{title}</h3>

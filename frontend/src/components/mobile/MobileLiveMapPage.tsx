@@ -81,7 +81,7 @@ interface MobileLiveMapPageProps {
 
 const LIVE_CATEGORIES: Array<{ id: BusCategory; dotHex: string }> = [
   { id: 'pallevelugu', dotHex: '#16A34A' },
-  { id: 'express', dotHex: '#0952D9' },
+  { id: 'express', dotHex: '#0045EE' },
   { id: 'super_luxury', dotHex: '#DC2626' },
   { id: 'ultra_deluxe', dotHex: '#7C3AED' },
   { id: 'indra', dotHex: '#00C6D7' },
@@ -222,7 +222,7 @@ export function MobileLiveMapPage({
   const handleShareBus = async () => {
     if (!selectedBus) return;
     const shareUrl = `${window.location.origin}/live?bus=${encodeURIComponent(selectedBus.vehicleId)}`;
-    const shareTitle = `BusVerse · ${busCategoryLabel} ${selectedBus.serviceNumber ?? ''}`;
+    const shareTitle = `ManaMitra · ${busCategoryLabel} ${selectedBus.serviceNumber ?? ''}`;
     try {
       if (navigator.share) {
         await navigator.share({ title: shareTitle, url: shareUrl });
@@ -291,7 +291,7 @@ export function MobileLiveMapPage({
       <div className="z-30 shrink-0 border-b border-bv-border bg-bv-surface px-4 py-2 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Radar className="h-5 w-5 shrink-0 text-[#0952D9]" aria-hidden="true" />
+            <Radar className="h-5 w-5 shrink-0 text-[#0045EE]" aria-hidden="true" />
             <h1 className="truncate text-base font-bold text-bv-text">
               {language === 'te' ? 'లైవ్ ట్రాకింగ్' : 'Live Tracking'}
             </h1>
@@ -310,7 +310,7 @@ export function MobileLiveMapPage({
         </div>
 
         {routeTitle && (
-          <div className="flex items-center justify-between gap-2 rounded-lg bg-[#0952D9]/10 px-2.5 py-1 text-xs text-[#0952D9]">
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-[#EAF3FF] px-2.5 py-1 text-xs text-[#0045EE]">
             <span className="truncate font-semibold">
               {selectedBus?.serviceNumber || routeOverlay?.route.shortName
                 ? `${selectedBus?.serviceNumber || routeOverlay?.route.shortName} · `
@@ -351,7 +351,7 @@ export function MobileLiveMapPage({
             aria-pressed={selectedCategories.length === 0}
             className={`min-h-[32px] shrink-0 rounded-full px-3 text-[11px] font-semibold transition-colors ${
               selectedCategories.length === 0
-                ? 'bg-[#0952D9] text-white'
+                ? 'bg-[#0045EE] text-white'
                 : 'border border-bv-border bg-bv-bg text-bv-text'
             }`}
           >
@@ -367,7 +367,7 @@ export function MobileLiveMapPage({
                 aria-pressed={active}
                 className={`inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold transition-colors ${
                   active
-                    ? 'bg-[#0952D9] text-white'
+                    ? 'bg-[#0045EE] text-white'
                     : 'border border-bv-border bg-bv-surface text-bv-text'
                 }`}
               >
@@ -420,7 +420,7 @@ export function MobileLiveMapPage({
           <button
             type="button"
             onClick={handleResumeFollow}
-            className="absolute left-3 top-3 z-20 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#DCE5F0] bg-white px-3.5 text-xs font-bold text-[#0952D9] shadow-md hover:bg-[#F4F7FB]"
+            className="absolute left-3 top-3 z-20 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#DCE3ED] bg-white px-3.5 text-xs font-bold text-[#0045EE] shadow-md hover:bg-[#F8FAFC]"
           >
             <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{language === 'te' ? 'బస్సుపైకి రీసెంటర్' : 'Recenter Bus'}</span>
@@ -446,7 +446,7 @@ export function MobileLiveMapPage({
         {/* 3-Detent Draggable White Bus Information Bottom Sheet (28% / 55% / 90%) */}
         <section
           aria-label="Live bus sheet"
-          className="absolute inset-x-0 bottom-0 z-30 flex flex-col rounded-t-[24px] border-t border-[#DCE5F0] bg-white shadow-[0_-8px_28px_rgba(6,29,52,0.14)] transition-[max-height] duration-200 pb-[env(safe-area-inset-bottom)]"
+          className="absolute inset-x-0 bottom-0 z-30 flex flex-col rounded-t-[24px] border-t border-[#DCE3ED] bg-white shadow-[0_-8px_28px_rgba(8,23,51,0.14)] transition-[max-height] duration-200 pb-[env(safe-area-inset-bottom)]"
           style={{
             maxHeight: selectedBus ? sheetMaxHeight : detent === 'collapsed' ? '140px' : '58dvh',
           }}
@@ -615,13 +615,13 @@ export function MobileLiveMapPage({
                           <span>Journey progress</span>
                           <span>{progressPct}%</span>
                         </div>
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-[#DCE5F0]">
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-[#DCE3ED]">
                           <div
-                            className="h-full rounded-full bg-[#0952D9]"
+                            className="h-full rounded-full bg-[#0045EE]"
                             style={{ width: `${Math.max(4, progressPct)}%` }}
                           />
                         </div>
-                        <ul className="max-h-48 overflow-y-auto divide-y divide-[#DCE5F0] rounded-[12px] border border-[#DCE5F0] px-3">
+                        <ul className="max-h-48 overflow-y-auto divide-y divide-[#DCE3ED] rounded-[12px] border border-[#DCE3ED] px-3">
                           {activeStops.map((s, idx) => {
                             const done = currentIndex >= 0 && idx < currentIndex;
                             const curr = currentIndex >= 0 && idx === currentIndex;
@@ -631,7 +631,7 @@ export function MobileLiveMapPage({
                                 className="flex items-center justify-between py-2 text-xs"
                               >
                                 <span
-                                  className={`font-medium ${curr ? 'font-bold text-[#0952D9]' : 'text-[#102442]'}`}
+                                  className={`font-medium ${curr ? 'font-bold text-[#0045EE]' : 'text-[#081733]'}`}
                                 >
                                   {done ? '✓ ' : curr ? '● ' : '○ '}
                                   {s.stopName}
@@ -650,19 +650,19 @@ export function MobileLiveMapPage({
                       <button
                         type="button"
                         onClick={() => void handleShareBus()}
-                        className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-[10px] border border-[#DCE5F0] bg-[#F4F7FB] text-xs font-bold text-[#102442] hover:border-[#0952D9]"
+                        className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-[12px] border border-[#DCE3ED] bg-[#F8FAFC] text-xs font-bold text-[#081733] hover:border-[#0045EE]"
                       >
                         {shareToast ? (
                           <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
                         ) : (
-                          <Share2 className="h-3.5 w-3.5 text-[#0952D9]" aria-hidden="true" />
+                          <Share2 className="h-3.5 w-3.5 text-[#0045EE]" aria-hidden="true" />
                         )}
                         <span>{shareToast ? 'Link copied' : 'Share tracking'}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => onOpenBusDetails(selectedBus.vehicleId)}
-                        className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-[10px] border border-[#0952D9] bg-white text-xs font-bold text-[#0952D9]"
+                        className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-[12px] border border-[#0045EE] bg-white text-xs font-bold text-[#0045EE]"
                       >
                         <Info className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>{language === 'te' ? 'పూర్తి వివరాలు' : 'Bus Details'}</span>
@@ -686,7 +686,7 @@ export function MobileLiveMapPage({
                     onToggleFollow();
                   }}
                   className={`flex h-[52px] w-full items-center justify-center gap-2 rounded-[12px] text-[15px] font-bold text-white transition-colors disabled:opacity-45 ${
-                    isFollowing ? 'bg-[#F97316]' : 'bg-[#0952D9]'
+                    isFollowing ? 'bg-[#F97316]' : 'bg-[#0045EE] hover:bg-[#0039CC]'
                   }`}
                 >
                   <Navigation className="h-4 w-4 text-white" aria-hidden="true" />
@@ -745,7 +745,7 @@ export function MobileLiveMapPage({
                                 : bus.registrationNumber ?? unknown}
                             </p>
                           </div>
-                          <span className="shrink-0 text-xs font-semibold text-[#0952D9]">
+                          <span className="shrink-0 text-xs font-semibold text-[#0045EE]">
                             {bus.speedKmh !== null ? `${bus.speedKmh.toFixed(0)} km/h` : ''}
                           </span>
                         </button>

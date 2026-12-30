@@ -165,7 +165,7 @@ export function SelectedBusCard({
         </div>
         <div>
           <dt className="flex items-center gap-1 text-[11px] text-bv-muted">
-            <Gauge className="h-3 w-3 text-[#0645E8] dark:text-[#00B8CF]" aria-hidden="true" />
+            <Gauge className="h-3 w-3 text-[#0045EE] dark:text-[#60A5FA]" aria-hidden="true" />
             <span>{t(language, 'fieldSpeed')}</span>
           </dt>
           <dd className="truncate font-semibold text-bv-text">{speedText}</dd>

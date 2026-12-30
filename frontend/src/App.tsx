@@ -77,10 +77,10 @@ class Scene3DErrorBoundary extends Component<
 }
 
 /**
- * BusVerse Application Root:
- * - Desktop (>=1024px): Preserved TopNavbar, Journey Finder split layout, Live Radar, Transit Explorer, Nearby, Saved, and 3D Coach.
- * - Mobile (<1024px): Pixel-aligned 4-page mobile website (/, /results, /live, /bus/:id) with #031B2B MobileHeader + Hamburger drawer,
- *   map-free homepage (/), History API navigation, and zero bottom navigation bar.
+ * ManaMitra Application Root:
+ * - Desktop (>=1024px): White TopNavbar, Journey Finder split layout, Live Radar, Transit Explorer, Nearby, Saved, and 3D Coach.
+ * - Mobile (<1024px): 4-page ManaMitra mobile website (/, /results, /live, /bus/:id) with white MobileHeader + Hamburger drawer,
+ *   map-free countryside hero homepage (/), History API navigation, and zero bottom navigation bar.
  */
 export function App() {
   const isDesktop = useIsDesktop();
@@ -93,6 +93,7 @@ export function App() {
     recentStops,
     recordJourney,
     recordStop,
+    removeJourney,
     clearRecentJourneys,
   } = useRecentSearches();
   const {
@@ -504,6 +505,7 @@ export function App() {
         <div className="min-h-dvh w-full bg-bv-bg text-bv-text">
           <MobileHeader
             language={language}
+            theme={theme}
             activePage={mobileRoute.page}
             savedCount={savedItems.length}
             onNavigate={(to) => mobileNavigate(to)}
@@ -517,7 +519,6 @@ export function App() {
                 draft={mobileDraft}
                 recentJourneys={recentJourneys}
                 recentStops={recentStops}
-                savedCount={savedItems.length}
                 onUpdateDraft={setMobileDraft}
                 onSubmitSearch={(resolved) => {
                   if (resolved.fromStop) recordStop(resolved.fromStop);
@@ -537,10 +538,24 @@ export function App() {
                   });
                   mobileNavigate(`/results?${qs.toString()}`);
                 }}
+                onSelectRecentJourney={(item) => {
+                  const qs = new URLSearchParams({
+                    from: item.fromStopId ?? item.fromQuery,
+                    to: item.toStopId ?? item.toQuery,
+                    fromName: item.fromQuery,
+                    toName: item.toQuery,
+                    date: mobileDraft.journeyDate,
+                  });
+                  setMobileDraft((prev) => ({
+                    ...prev,
+                    fromQuery: item.fromQuery,
+                    toQuery: item.toQuery,
+                  }));
+                  mobileNavigate(`/results?${qs.toString()}`);
+                }}
+                onDeleteRecentJourney={removeJourney}
                 onOpenLiveMap={() => mobileNavigate('/live')}
                 onOpenNearbyStops={() => mobileNavigate('/nearby')}
-                onOpenSavedBuses={() => mobileNavigate('/saved')}
-                onOpenRecentJourneys={() => mobileNavigate('/recent')}
               />
             )}
 

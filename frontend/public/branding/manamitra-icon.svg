@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- Royal blue location pin on transparent background -->
+  <path
+    d="M64 8C38.6 8 18 28.4 18 53.6C18 82.8 53.2 114.2 61.1 120.8C62.8 122.2 65.2 122.2 66.9 120.8C74.8 114.2 110 82.8 110 53.6C110 28.4 89.4 8 64 8Z"
+    fill="#0045EE"
+  />
+  <!-- Subtle inner depth highlight -->
+  <circle cx="64" cy="52" r="32" fill="#0039CC" fill-opacity="0.32" />
+  <!-- Side wing mirrors -->
+  <rect x="33" y="42" width="6" height="12" rx="3" fill="#FFFFFF" />
+  <rect x="89" y="42" width="6" height="12" rx="3" fill="#FFFFFF" />
+  <!-- White front-facing bus body inside the pin -->
+  <rect x="40" y="28" width="48" height="46" rx="11" fill="#FFFFFF" />
+  <!-- Clearly visible dark navy windshield -->
+  <rect x="45.5" y="34" width="37" height="17" rx="4.5" fill="#081733" />
+  <path d="M50 37.5H78" stroke="#EAF3FF" stroke-opacity="0.45" stroke-width="2.2" stroke-linecap="round" />
+  <!-- Destination header strip -->
+  <rect x="52" y="29.8" width="24" height="2.6" rx="1.3" fill="#0045EE" />
+  <!-- Two bright headlights -->
+  <circle cx="50" cy="61" r="4" fill="#0045EE" />
+  <circle cx="50" cy="61" r="1.9" fill="#EAF3FF" />
+  <circle cx="78" cy="61" r="4" fill="#0045EE" />
+  <circle cx="78" cy="61" r="1.9" fill="#EAF3FF" />
+  <!-- Front grille bar -->
+  <rect x="56.5" y="59.5" width="15" height="3.2" rx="1.6" fill="#64748B" fill-opacity="0.5" />
+  <!-- Lower bumper accent -->
+  <rect x="44" y="69" width="40" height="3" rx="1.5" fill="#0045EE" fill-opacity="0.22" />
+  <!-- Rounded bus wheels -->
+  <rect x="46" y="73.5" width="8.5" height="6.5" rx="3" fill="#FFFFFF" />
+  <rect x="73.5" y="73.5" width="8.5" height="6.5" rx="3" fill="#FFFFFF" />
+</svg>

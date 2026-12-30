@@ -4,6 +4,7 @@ import {
   History,
   Home,
   Info,
+  Languages,
   Menu,
   Radio,
   Search,
@@ -13,10 +14,11 @@ import {
 import { useEffect, useState } from 'react';
 import { BrandLogo } from '@/components/BrandLogo';
 import type { MobilePageKind } from '@/hooks/useMobileRouter';
-import type { Language } from '@/types/transit';
+import type { Language, ThemeMode } from '@/types/transit';
 
 interface MobileHeaderProps {
   language: Language;
+  theme?: ThemeMode;
   activePage: MobilePageKind;
   savedCount: number;
   onNavigate: (to: string) => void;
@@ -24,11 +26,12 @@ interface MobileHeaderProps {
 }
 
 /**
- * Sticky 60px dark navy (#061D34) responsive header featuring the orbital-pin BusVerse logo
- * on the left and accessible hamburger drawer navigation on the right.
+ * Clean white responsive ManaMitra navigation header (60-64px) with subtle bottom border,
+ * ManaMitra logo (38px icon + 24px wordmark) on the left and hamburger drawer on the right.
  */
 export function MobileHeader({
   language,
+  theme = 'light',
   activePage,
   savedCount,
   onNavigate,
@@ -42,9 +45,9 @@ export function MobileHeader({
 
   const navItems: Array<{ id: MobilePageKind; to: string; label: string; icon: typeof Home }> = [
     { id: 'home', to: '/', label: language === 'te' ? 'హోమ్' : 'Home', icon: Home },
-    { id: 'home', to: '/', label: language === 'te' ? 'బస్సులు వెతకండి' : 'Find Buses', icon: Search },
+    { id: 'home', to: '/', label: language === 'te' ? 'బస్సులను వెతకండి' : 'Find Buses', icon: Search },
     { id: 'live', to: '/live', label: language === 'te' ? 'లైవ్ ట్రాకింగ్' : 'Live Tracking', icon: Radio },
-    { id: 'nearby', to: '/nearby', label: language === 'te' ? 'సమీప స్టాప్‌లు' : 'Nearby Stops', icon: Compass },
+    { id: 'nearby', to: '/nearby', label: language === 'te' ? 'సమీప బస్ స్టాప్‌లు' : 'Nearby Stops', icon: Compass },
     {
       id: 'saved',
       to: '/saved',
@@ -71,47 +74,59 @@ export function MobileHeader({
     {
       id: 'about',
       to: '/about',
-      label: language === 'te' ? 'బస్‌వర్స్ గురించి' : 'About BusVerse',
+      label: language === 'te' ? 'మన మిత్ర గురించి' : 'About ManaMitra',
       icon: Info,
     },
   ];
 
   return (
     <>
-      <header className="sticky top-0 z-40 flex h-[60px] w-full shrink-0 items-center justify-between bg-[#061D34] px-4 text-white shadow-sm">
+      <header className="sticky top-0 z-40 flex h-[62px] w-full shrink-0 items-center justify-between border-b border-bv-border bg-bv-surface px-4 text-bv-text">
         <button
           type="button"
           onClick={() => onNavigate('/')}
-          aria-label="BusVerse Home"
-          className="flex min-h-[44px] items-center text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C6D7] rounded-lg"
+          aria-label="ManaMitra Home"
+          className="flex min-h-[44px] items-center text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0045EE] rounded-lg"
         >
-          <BrandLogo language={language} compact onDarkHeader />
+          <BrandLogo language={language} theme={theme} compact />
         </button>
 
-        <button
-          type="button"
-          onClick={() => setMenuOpen((prev) => !prev)}
-          aria-expanded={menuOpen}
-          aria-label="Open menu"
-          className="flex h-11 w-11 items-center justify-center rounded-lg text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C6D7]"
-        >
-          {menuOpen ? (
-            <X className="h-6 w-6 text-white" aria-hidden="true" />
-          ) : (
-            <Menu className="h-6 w-6 text-white" aria-hidden="true" />
-          )}
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleLanguage}
+            aria-label="Switch language"
+            className="inline-flex h-11 items-center gap-1 rounded-[12px] border border-bv-border bg-bv-bg px-2.5 text-xs font-bold text-[#0045EE]"
+          >
+            <Languages className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{language === 'en' ? 'తెలుగు' : 'EN'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMenuOpen((prev) => !prev)}
+            aria-expanded={menuOpen}
+            aria-label="Open menu"
+            className="flex h-11 w-11 items-center justify-center rounded-[12px] text-[#081733] dark:text-white hover:bg-[#EAF3FF] dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0045EE]"
+          >
+            {menuOpen ? (
+              <X className="h-6 w-6" aria-hidden="true" />
+            ) : (
+              <Menu className="h-6 w-6" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </header>
 
       {menuOpen && (
         <div
-          className="fixed inset-0 top-[60px] z-50 flex flex-col bg-black/45"
+          className="fixed inset-0 top-[62px] z-50 flex flex-col bg-black/40"
           onClick={() => setMenuOpen(false)}
         >
           <nav
             aria-label="Mobile navigation menu"
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[calc(100dvh-60px)] w-full overflow-y-auto border-b border-bv-border bg-bv-surface px-4 py-3 shadow-xl space-y-1"
+            className="max-h-[calc(100dvh-62px)] w-full overflow-y-auto border-b border-bv-border bg-bv-surface px-4 py-3 shadow-xl space-y-1"
           >
             {navItems.map(({ id, to, label, icon: Icon }, idx) => {
               const isActive =
@@ -131,11 +146,11 @@ export function MobileHeader({
                   }}
                   className={`flex min-h-[44px] w-full items-center gap-3 rounded-[12px] px-3 text-[15px] font-semibold transition-colors ${
                     isActive
-                      ? 'bg-[#0952D9]/10 text-[#0952D9]'
+                      ? 'bg-[#EAF3FF] text-[#0045EE]'
                       : 'text-bv-text hover:bg-bv-bg'
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0 text-[#0952D9]" aria-hidden="true" />
+                  <Icon className="h-4 w-4 shrink-0 text-[#0045EE]" aria-hidden="true" />
                   <span>{label}</span>
                 </button>
               );
@@ -150,8 +165,8 @@ export function MobileHeader({
                 }}
                 className="flex min-h-[44px] w-full items-center justify-between rounded-[12px] border border-bv-border bg-bv-bg px-3 text-sm font-semibold text-bv-text"
               >
-                <span>{language === 'te' ? 'భాష మార్చండి' : 'Switch Language'}</span>
-                <span className="rounded-md bg-[#0952D9]/10 px-2.5 py-1 text-xs font-bold text-[#0952D9]">
+                <span>{language === 'te' ? 'భాష (Language)' : 'Language'}</span>
+                <span className="rounded-md bg-[#EAF3FF] px-2.5 py-1 text-xs font-bold text-[#0045EE]">
                   {language === 'en' ? 'English → తెలుగు' : 'తెలుగు → English'}
                 </span>
               </button>

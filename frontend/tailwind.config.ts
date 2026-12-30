@@ -6,10 +6,25 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        mm: {
+          primary: '#0045EE',
+          hover: '#0039CC',
+          navy: '#081733',
+          bg: '#F8FAFC',
+          body: '#253858',
+          muted: '#64748B',
+          border: '#DCE3ED',
+          lightBlue: '#EAF3FF',
+          live: '#16A34A',
+          liveBg: '#DCFCE7',
+          warning: '#F97316',
+          error: '#DC2626',
+          halo: '#00DCC8',
+        },
         bv: {
-          navy: '#061D34',
-          blue: '#0952D9',
-          cyan: '#00C6D7',
+          navy: '#081733',
+          blue: '#0045EE',
+          cyan: '#00DCC8',
           orange: '#F97316',
           green: '#16A34A',
           bg: 'var(--bv-bg-primary)',

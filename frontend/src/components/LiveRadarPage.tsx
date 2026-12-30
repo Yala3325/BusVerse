@@ -160,7 +160,7 @@ export function LiveRadarPage({
   }, [vehicles]);
 
   const freshnessPills: Array<{ id: FreshnessFilter; label: string; dotClass: string }> = [
-    { id: 'all', label: t(language, 'allFreshness'), dotClass: 'bg-[#0645E8]' },
+    { id: 'all', label: t(language, 'allFreshness'), dotClass: 'bg-[#0045EE]' },
     { id: 'fresh', label: t(language, 'freshLabel'), dotClass: 'bg-[#16A34A]' },
     { id: 'stale', label: t(language, 'staleLabel'), dotClass: 'bg-amber-500' },
     { id: 'unavailable', label: t(language, 'unavailableLabel'), dotClass: 'bg-red-500' },
@@ -219,7 +219,7 @@ export function LiveRadarPage({
                       onClick={() => onChangeFreshness(fp.id)}
                       aria-pressed={active}
                       className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${active
-                        ? 'border-[#0645E8] bg-[#0645E8]/10 text-[#0645E8] dark:border-[#00B8CF] dark:text-[#00B8CF]'
+                        ? 'border-[#0045EE] bg-[#EAF3FF] text-[#0045EE] dark:border-[#60A5FA] dark:text-[#60A5FA]'
                         : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
                         }`}
                     >
@@ -237,7 +237,7 @@ export function LiveRadarPage({
                   aria-pressed={selectedCategories.length === 0}
                   onClick={onClearCategories}
                   className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${selectedCategories.length === 0
-                    ? 'border-[#0645E8] bg-[#0645E8] text-white'
+                    ? 'border-[#0045EE] bg-[#0045EE] text-white'
                     : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
                     }`}
                 >
@@ -252,7 +252,7 @@ export function LiveRadarPage({
                       aria-pressed={selected}
                       onClick={() => onToggleCategory(category)}
                       className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${selected
-                        ? 'border-[#0645E8] bg-[#0645E8] text-white'
+                        ? 'border-[#0045EE] bg-[#0045EE] text-white'
                         : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
                         }`}
                     >

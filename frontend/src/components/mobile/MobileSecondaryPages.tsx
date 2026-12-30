@@ -74,7 +74,7 @@ export function MobileRecentSearchesPage({
                 <button
                   type="button"
                   onClick={() => onSelectJourney(item)}
-                  className="flex min-h-[60px] w-full items-center justify-between gap-3 rounded-[16px] border border-bv-border bg-bv-surface p-3.5 text-left shadow-sm hover:border-[#0952D9]"
+                  className="flex min-h-[60px] w-full items-center justify-between gap-3 rounded-[16px] border border-bv-border bg-bv-surface p-3.5 text-left shadow-sm hover:border-[#0045EE]"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-[15px] font-bold text-bv-text">
@@ -89,7 +89,7 @@ export function MobileRecentSearchesPage({
                       })}
                     </p>
                   </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-[#0952D9]" aria-hidden="true" />
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#0045EE]" aria-hidden="true" />
                 </button>
               </li>
             ))}
@@ -134,7 +134,7 @@ export function MobileSettingsPage({
       <div className="mx-auto max-w-lg px-4 pt-4 space-y-3">
         <div className="rounded-[16px] border border-bv-border bg-bv-surface p-4 shadow-sm flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <Languages className="h-5 w-5 shrink-0 text-[#0952D9]" aria-hidden="true" />
+            <Languages className="h-5 w-5 shrink-0 text-[#0045EE]" aria-hidden="true" />
             <div className="min-w-0">
               <p className="text-sm font-bold text-bv-text">
                 {language === 'te' ? 'భాష' : 'Language'}
@@ -145,7 +145,7 @@ export function MobileSettingsPage({
           <button
             type="button"
             onClick={onToggleLanguage}
-            className="min-h-[44px] rounded-[12px] bg-[#0952D9] px-3.5 text-xs font-bold text-white"
+            className="min-h-[44px] rounded-[12px] bg-[#0045EE] px-3.5 text-xs font-bold text-white"
           >
             {language === 'en' ? 'Switch to తెలుగు' : 'Switch to English'}
           </button>
@@ -199,27 +199,29 @@ export function MobileAboutPage({ language, onBack, onOpenAttribution }: MobileA
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </button>
         <h1 className="text-lg font-bold text-bv-text">
-          {language === 'te' ? 'బస్‌వర్స్ గురించి' : 'About BusVerse'}
+          {language === 'te' ? 'మన మిత్ర గురించి' : 'About ManaMitra'}
         </h1>
       </div>
 
       <div className="mx-auto max-w-lg px-4 pt-4 space-y-4">
         <section className="rounded-[16px] border border-bv-border bg-bv-surface p-5 shadow-sm space-y-3">
-          <div className="inline-block rounded-xl bg-[#061D34] px-3 py-2">
-            <BrandLogo language={language} onDarkHeader />
+          <div className="inline-block rounded-xl border border-bv-border bg-bv-bg px-3.5 py-2.5">
+            <BrandLogo language={language} />
           </div>
           <p className="text-[15px] leading-relaxed text-bv-text">
             {language === 'te'
-              ? 'బస్‌వర్స్ అనేది ఆంధ్రప్రదేశ్ అంతటా ఉన్న APSRTC బస్సుల అసలు GPS స్థానాలు, రూట్ సమయాలు మరియు వర్గం ఫోటోలను చూపించే స్వతంత్ర ప్రయాణ సహాయక వేదిక.'
-              : 'BusVerse is an independent, passenger-first APSRTC transit platform providing real-time GPS tracking, verified GTFS timetables, and genuine service-category details across Andhra Pradesh.'}
+              ? 'మన మిత్ర (మీ ప్రయాణానికి మా తోడు) అనేది ఆంధ్రప్రదేశ్ అంతటా ఉన్న APSRTC బస్సుల అసలు GPS స్థానాలు, రూట్ సమయాలు మరియు వర్గం ఫోటోలను చూపించే స్వతంత్ర ప్రయాణ సహాయక వేదిక.'
+              : 'ManaMitra (“Your Travel Companion”) is an independent APSRTC bus tracking and journey planning platform for Andhra Pradesh providing real-time GPS tracking, verified GTFS timetables, and genuine service-category details.'}
           </p>
-          <p className="text-xs leading-relaxed text-bv-muted">
-            Every live bus marker reflects verified GPS telemetry via Reclaim.city (ODbL v1.0). BusVerse never generates mock vehicles, synthetic arrivals, or guessed service types.
+          <p className="rounded-[12px] border border-[#DCE3ED] bg-[#EAF3FF]/60 p-3 text-xs leading-relaxed text-[#253858] dark:border-white/10 dark:bg-white/5 dark:text-slate-300">
+            {language === 'te'
+              ? 'గమనిక: మన మిత్ర ఒక స్వతంత్ర వేదిక మాత్రమే; ఇది అధికారిక ప్రభుత్వ లేదా APSRTC అప్లికేషన్ కాదు. ప్రతి లైవ్ బస్సు స్థానానికి Reclaim.city (ODbL v1.0) ద్వారా అందిన నిజమైన GPS డేటా ఆధారం.'
+              : 'Disclosure: ManaMitra is an independent passenger platform and is NOT an official government or APSRTC application. Every live bus marker reflects verified GPS telemetry via Reclaim.city (ODbL v1.0).'}
           </p>
           <button
             type="button"
             onClick={onOpenAttribution}
-            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#0952D9] text-sm font-bold text-white"
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#0045EE] text-sm font-bold text-white hover:bg-[#0039CC]"
           >
             <Info className="h-4 w-4" aria-hidden="true" />
             <span>{t(language, 'attributionButton')}</span>

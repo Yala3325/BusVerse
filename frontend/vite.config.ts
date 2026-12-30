@@ -57,7 +57,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       manifest: false, // Uses public/manifest.webmanifest directly.
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
         navigateFallbackDenylist: [/^\/api\//, /^\/health$/, /^\/ready$/],
       },
     }),

@@ -28,8 +28,8 @@ interface TopNavbarProps {
 }
 
 /**
- * Compact top navigation bar featuring the new BusVerse orbital-pin logo,
- * 5 desktop views (Journey Finder default), live GPS pill, EN/TE switcher, and Light/Dark toggle.
+ * Clean white desktop header featuring ManaMitra horizontal logo (44px pin + wordmark),
+ * horizontal navigation tabs, live GPS status pill, English/Telugu switcher, and Light/Dark toggle.
  */
 export function TopNavbar({
   language,
@@ -59,13 +59,13 @@ export function TopNavbar({
   ];
 
   return (
-    <header className="sticky top-0 z-40 flex h-[60px] shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#061D34] px-4 sm:px-6 text-white">
+    <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-bv-border bg-bv-surface px-4 sm:px-6 text-bv-text">
       <button
         type="button"
         onClick={() => onSelectTab('journey')}
-        className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C6D7] rounded-lg"
+        className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0045EE] rounded-lg"
       >
-        <BrandLogo language={language} theme={theme} onDarkHeader />
+        <BrandLogo language={language} theme={theme} />
       </button>
 
       {/* Desktop Navigation Tabs */}
@@ -78,10 +78,10 @@ export function TopNavbar({
               type="button"
               onClick={() => onSelectTab(id)}
               aria-current={active ? 'page' : undefined}
-              className={`inline-flex h-10 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex h-11 items-center gap-1.5 rounded-[12px] px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                 active
-                  ? 'bg-[#0952D9] text-white'
-                  : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                  ? 'bg-[#0045EE] text-white'
+                  : 'text-[#253858] dark:text-slate-200 hover:bg-[#EAF3FF] hover:text-[#0045EE] dark:hover:bg-white/10'
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -92,7 +92,7 @@ export function TopNavbar({
       </nav>
 
       {/* Right Status & Preferences */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <div className="flex items-center gap-2 shrink-0">
         <FeedStatusBadge
           state={connectionState}
           language={language}
@@ -108,7 +108,7 @@ export function TopNavbar({
           type="button"
           onClick={onToggleLanguage}
           aria-label="Switch language"
-          className="inline-flex h-9 items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 text-[11px] font-semibold text-white hover:border-[#00C6D7]"
+          className="inline-flex h-10 items-center gap-1 rounded-[12px] border border-bv-border bg-bv-bg px-3 text-xs font-semibold text-bv-text hover:border-[#0045EE] hover:text-[#0045EE]"
         >
           <Languages className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{t(language, 'switchLanguage')}</span>
@@ -119,10 +119,10 @@ export function TopNavbar({
           onClick={onToggleTheme}
           aria-label={theme === 'dark' ? t(language, 'switchToLight') : t(language, 'switchToDark')}
           title={theme === 'dark' ? t(language, 'switchToLight') : t(language, 'switchToDark')}
-          className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 bg-white/10 text-white hover:border-[#00C6D7]"
+          className="flex h-10 w-10 items-center justify-center rounded-[12px] border border-bv-border bg-bv-bg text-bv-text hover:border-[#0045EE]"
         >
           {theme === 'dark' ? (
-            <Sun className="h-4 w-4 text-amber-300" aria-hidden="true" />
+            <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
           ) : (
             <Moon className="h-4 w-4" aria-hidden="true" />
           )}

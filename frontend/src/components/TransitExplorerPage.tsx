@@ -166,7 +166,7 @@ export function TransitExplorerPage({
                       className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors disabled:opacity-45 ${
                         isFollowing
                           ? 'bg-[#F97316] text-white'
-                          : 'bg-[#0645E8] text-white hover:opacity-95'
+                          : 'bg-[#0045EE] text-white hover:bg-[#0039CC]'
                       }`}
                     >
                       <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />

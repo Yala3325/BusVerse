@@ -10,6 +10,8 @@ import {
   getBusBadgeColor,
   getBusCategory,
   getBusImage,
+  getBusMarker,
+  getBusPhoto,
   getGPSStatus,
   getVehicleAsset,
   normalizeBusCategory,
@@ -90,7 +92,7 @@ const SAMPLE_VEHICLES: VehicleObservation[] = [
   },
 ];
 
-describe('BusVerse core frontend utilities', () => {
+describe('ManaMitra core frontend utilities', () => {
   it('filters vehicles by search query, category, and GPS freshness', () => {
     expect(
       filterVehicles(SAMPLE_VEHICLES, { query: 'AP39Z', categories: [], freshness: 'all' }),
@@ -137,6 +139,8 @@ describe('BusVerse core frontend utilities', () => {
       expect(t('en', key).length).toBeGreaterThan(0);
       expect(t('te', key).length).toBeGreaterThan(0);
     }
+    expect(t('en', 'brandName')).toBe('ManaMitra');
+    expect(t('te', 'brandName')).toBe('మన మిత్ర');
     expect(getCategoryLabel('te', 'pallevelugu')).toBe('పల్లె వెలుగు');
   });
 
@@ -483,6 +487,8 @@ describe('BusVerse core frontend utilities', () => {
     expect(normalizeBusType('Y')).toBe('unclassified');
     expect(getBusCategory('unclassified')).toBe('Service type unavailable');
     expect(getBusImage('pallevelugu')).toBe('/images/buses/palle-velugu.webp');
+    expect(getBusPhoto('pallevelugu')).toBe('/images/buses/palle-velugu.webp');
+    expect(getBusMarker('express')).toBe('/vehicles/express.svg');
     expect(getBusImage('express', 'SAPTAGIRI EXPRESS')).toBe('/images/buses/sapthagiri-express.webp');
     expect(getBusImage('night_rider')).toBe('/images/buses/default.webp');
     expect(getBusBadgeColor('pallevelugu').markerHex).toBe('#16A34A');

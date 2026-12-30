@@ -20,6 +20,8 @@ export interface BusLiveStatusInfo {
   label: string;
 }
 
+export const getBusPhoto = getBusImage;
+
 const VEHICLE_SVG_MAP: Record<BusCategory, string> = {
   pallevelugu: '/vehicles/palle-velugu.svg',
   express: '/vehicles/express.svg',
@@ -44,6 +46,7 @@ export function getVehicleAsset(category: BusCategory | string | null | undefine
   return VEHICLE_SVG_MAP[norm] ?? '/vehicles/default.svg';
 }
 
+export const getBusMarker = getVehicleAsset;
 export const normalizeBusCategory = normalizeBusType;
 
 export interface NormalizedBusDetails {

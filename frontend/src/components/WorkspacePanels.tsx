@@ -98,7 +98,7 @@ export function WorkspacePanels({
                 <button
                   type="button"
                   onClick={() => onSelectSavedItem?.(item)}
-                  className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left hover:text-[#0645E8] dark:hover:text-[#00B8CF]"
+                  className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left hover:text-[#0045EE] dark:hover:text-[#60A5FA]"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-bv-text">{item.label}</p>
