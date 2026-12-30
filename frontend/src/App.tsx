@@ -16,21 +16,36 @@ import { LiveRadarPage } from '@/components/LiveRadarPage';
 import type { RadarViewportHandle } from '@/components/RadarViewport';
 import { LoadingSkeleton } from '@/components/StateViews';
 import { TopNavbar } from '@/components/TopNavbar';
-import { TransitExplorerPage } from '@/components/TransitExplorerPage';
-import { WorkspacePanels } from '@/components/WorkspacePanels';
-import { MobileBusDetailsPage } from '@/components/mobile/MobileBusDetailsPage';
 import { MobileHeader } from '@/components/mobile/MobileHeader';
 import {
   MobileJourneySearchPage,
   type MobileSearchDraft,
 } from '@/components/mobile/MobileJourneySearchPage';
-import { MobileLiveMapPage } from '@/components/mobile/MobileLiveMapPage';
 import { MobileSearchResultsPage } from '@/components/mobile/MobileSearchResultsPage';
-import {
-  MobileAboutPage,
-  MobileRecentSearchesPage,
-  MobileSettingsPage,
-} from '@/components/mobile/MobileSecondaryPages';
+
+const TransitExplorerPage = lazy(() =>
+  import('@/components/TransitExplorerPage').then((m) => ({ default: m.TransitExplorerPage })),
+);
+const WorkspacePanels = lazy(() =>
+  import('@/components/WorkspacePanels').then((m) => ({ default: m.WorkspacePanels })),
+);
+const MobileLiveMapPage = lazy(() =>
+  import('@/components/mobile/MobileLiveMapPage').then((m) => ({ default: m.MobileLiveMapPage })),
+);
+const MobileBusDetailsPage = lazy(() =>
+  import('@/components/mobile/MobileBusDetailsPage').then((m) => ({ default: m.MobileBusDetailsPage })),
+);
+const MobileAboutPage = lazy(() =>
+  import('@/components/mobile/MobileSecondaryPages').then((m) => ({ default: m.MobileAboutPage })),
+);
+const MobileRecentSearchesPage = lazy(() =>
+  import('@/components/mobile/MobileSecondaryPages').then((m) => ({
+    default: m.MobileRecentSearchesPage,
+  })),
+);
+const MobileSettingsPage = lazy(() =>
+  import('@/components/mobile/MobileSecondaryPages').then((m) => ({ default: m.MobileSettingsPage })),
+);
 import { useLanguage } from '@/hooks/useLanguage';
 import { useLiveVehicles } from '@/hooks/useLiveVehicles';
 import {
@@ -616,6 +631,7 @@ export function App() {
           />
 
           <main className="w-full">
+            <Suspense fallback={<LoadingSkeleton label={t(language, 'loadingText')} />}>
             {mobileRoute.page === 'home' && (
               <MobileJourneySearchPage
                 language={language}
@@ -877,6 +893,7 @@ export function App() {
                 onOpenAttribution={() => setAttributionOpen(true)}
               />
             )}
+            </Suspense>
           </main>
 
           <AttributionModal
@@ -1041,64 +1058,68 @@ export function App() {
               onOpen3DCoach={() => setCoach3DOpen(true)}
             />
           ) : activeTab === 'explorer' ? (
-            <TransitExplorerPage
-              language={language}
-              vehicles={availableVehicles}
-              savedItems={savedItems}
-              selectedBus={selectedBus}
-              busRoute={selectedBusRoute}
-              delayPrediction={delayPrediction}
-              preselectedRoute={preselectedRoute}
-              isFollowing={isFollowing}
-              isSaved={isSelectedBusSaved}
-              usingCachedSnapshot={usingCachedSnapshot}
-              onToggleFollow={() => setIsFollowing((prev) => !prev)}
-              onToggleSaveBus={handleToggleSaveBus}
-              onToggleSaveRoute={handleToggleSaveRoute}
-              onShowRouteOnRadar={(detail) => {
-                setPreselectedRoute(detail);
-                setRouteOverlay(detail);
-                setRouteFitToken((n) => n + 1);
-                setActiveTab('radar');
-              }}
-              onTrackOnRadar={() => {
-                setIsFollowing(true);
-                setActiveTab('radar');
-              }}
-              onSelectBusById={handleSelectBusById}
-              onClearPreselectedRoute={() => setPreselectedRoute(null)}
-              onBackToRadar={() => setActiveTab('radar')}
-            />
+            <Suspense fallback={<LoadingSkeleton label={t(language, 'loadingText')} theme={theme} />}>
+              <TransitExplorerPage
+                language={language}
+                vehicles={availableVehicles}
+                savedItems={savedItems}
+                selectedBus={selectedBus}
+                busRoute={selectedBusRoute}
+                delayPrediction={delayPrediction}
+                preselectedRoute={preselectedRoute}
+                isFollowing={isFollowing}
+                isSaved={isSelectedBusSaved}
+                usingCachedSnapshot={usingCachedSnapshot}
+                onToggleFollow={() => setIsFollowing((prev) => !prev)}
+                onToggleSaveBus={handleToggleSaveBus}
+                onToggleSaveRoute={handleToggleSaveRoute}
+                onShowRouteOnRadar={(detail) => {
+                  setPreselectedRoute(detail);
+                  setRouteOverlay(detail);
+                  setRouteFitToken((n) => n + 1);
+                  setActiveTab('radar');
+                }}
+                onTrackOnRadar={() => {
+                  setIsFollowing(true);
+                  setActiveTab('radar');
+                }}
+                onSelectBusById={handleSelectBusById}
+                onClearPreselectedRoute={() => setPreselectedRoute(null)}
+                onBackToRadar={() => setActiveTab('radar')}
+              />
+            </Suspense>
           ) : (
-            <WorkspacePanels
-              language={language}
-              idPrefix={activeTab}
-              activeTab={activeTab === 'nearby' ? 'nearby' : 'saved'}
-              vehicles={availableVehicles}
-              savedItems={savedItems}
-              preselectedRoute={preselectedRoute}
-              onRemoveSaved={removeItem}
-              onToggleSaveRoute={handleToggleSaveRoute}
-              onShowRouteOnMap={(detail) => {
-                setRouteOverlay(detail);
-                setRouteFitToken((n) => n + 1);
-                setActiveTab('radar');
-              }}
-              onClearPreselectedRoute={() => setPreselectedRoute(null)}
-              onSelectNearbyBus={(vehicleId) => {
-                handleSelectBusById(vehicleId);
-                setActiveTab('radar');
-              }}
-              onSelectJourneyRoute={(tripId, routeId) => {
-                void handleViewJourneyRoute(tripId, routeId);
-                setActiveTab('journey');
-              }}
-              onTrackLiveBus={(vehicleId, tripId, routeId) => {
-                handleTrackLiveJourneyBus(vehicleId, tripId, routeId);
-                setActiveTab('radar');
-              }}
-              onSelectSavedItem={handleSelectSavedItem}
-            />
+            <Suspense fallback={<LoadingSkeleton label={t(language, 'loadingText')} theme={theme} />}>
+              <WorkspacePanels
+                language={language}
+                idPrefix={activeTab}
+                activeTab={activeTab === 'nearby' ? 'nearby' : 'saved'}
+                vehicles={availableVehicles}
+                savedItems={savedItems}
+                preselectedRoute={preselectedRoute}
+                onRemoveSaved={removeItem}
+                onToggleSaveRoute={handleToggleSaveRoute}
+                onShowRouteOnMap={(detail) => {
+                  setRouteOverlay(detail);
+                  setRouteFitToken((n) => n + 1);
+                  setActiveTab('radar');
+                }}
+                onClearPreselectedRoute={() => setPreselectedRoute(null)}
+                onSelectNearbyBus={(vehicleId) => {
+                  handleSelectBusById(vehicleId);
+                  setActiveTab('radar');
+                }}
+                onSelectJourneyRoute={(tripId, routeId) => {
+                  void handleViewJourneyRoute(tripId, routeId);
+                  setActiveTab('journey');
+                }}
+                onTrackLiveBus={(vehicleId, tripId, routeId) => {
+                  handleTrackLiveJourneyBus(vehicleId, tripId, routeId);
+                  setActiveTab('radar');
+                }}
+                onSelectSavedItem={handleSelectSavedItem}
+              />
+            </Suspense>
           )}
         </main>
 
