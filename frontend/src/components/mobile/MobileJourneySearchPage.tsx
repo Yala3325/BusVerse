@@ -130,19 +130,19 @@ export function MobileJourneySearchPage({
       setFromOptions([]);
       return;
     }
-    const controller = new AbortController();
+    let cancelled = false;
     const timer = window.setTimeout(() => {
-      void searchStops(q, controller.signal)
+      void searchStops(q)
         .then((res) => {
-          if (!controller.signal.aborted) setFromOptions(res);
+          if (!cancelled) setFromOptions(res);
         })
         .catch(() => {
-          if (!controller.signal.aborted) setFromOptions([]);
+          if (!cancelled) setFromOptions([]);
         });
     }, 180);
     return () => {
       window.clearTimeout(timer);
-      controller.abort();
+      cancelled = true;
     };
   }, [draft.fromQuery, fromFocused]);
 
@@ -152,19 +152,19 @@ export function MobileJourneySearchPage({
       setToOptions([]);
       return;
     }
-    const controller = new AbortController();
+    let cancelled = false;
     const timer = window.setTimeout(() => {
-      void searchStops(q, controller.signal)
+      void searchStops(q)
         .then((res) => {
-          if (!controller.signal.aborted) setToOptions(res);
+          if (!cancelled) setToOptions(res);
         })
         .catch(() => {
-          if (!controller.signal.aborted) setToOptions([]);
+          if (!cancelled) setToOptions([]);
         });
     }, 180);
     return () => {
       window.clearTimeout(timer);
-      controller.abort();
+      cancelled = true;
     };
   }, [draft.toQuery, toFocused]);
 
