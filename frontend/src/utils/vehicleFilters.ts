@@ -9,7 +9,15 @@ export interface VehicleFilterCriteria {
 }
 
 /**
+ * Returns true only for buses that have valid coordinates and are not marked unavailable.
+ */
+export function isAvailableVehicle(bus: VehicleObservation): boolean {
+  return bus.freshness !== 'unavailable' && bus.latitude !== null && bus.longitude !== null;
+}
+
+/**
  * Pure filter function matching search query, verified bus categories, and GPS freshness.
+ * By default (`freshness === 'all'`), excludes unavailable vehicles with missing or expired GPS.
  */
 export function filterVehicles(
   vehicles: VehicleObservation[],
@@ -19,7 +27,13 @@ export function filterVehicles(
   const hasCategoryFilter = criteria.categories.length > 0;
 
   return vehicles.filter((bus) => {
-    if (criteria.freshness !== 'all' && bus.freshness !== criteria.freshness) {
+    if (criteria.freshness === 'all') {
+      if (!isAvailableVehicle(bus)) {
+        return false;
+      }
+    } else if (bus.freshness !== criteria.freshness) {
+      return false;
+    } else if (criteria.freshness !== 'unavailable' && (bus.latitude === null || bus.longitude === null)) {
       return false;
     }
 

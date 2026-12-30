@@ -76,7 +76,10 @@ export function SelectedBusCard({
   const normCategory = normalizeBusType(bus.rawServiceType ?? bus.busCategory, {
     electric: bus.busCategory === 'electric',
   });
-  const categoryText = getBusCategory(normCategory, language);
+  const categoryText =
+    normCategory === 'unclassified'
+      ? t(language, 'apsrtcBusLabel')
+      : getBusCategory(normCategory, language);
   const badgeStyle = getBusBadgeColor(normCategory);
   const amenities = getBusAmenities(normCategory, bus.ac, bus.seatsTotal, language);
   const lastUpdateText = formatGpsTime(bus.observedAt, unknown);

@@ -325,7 +325,7 @@ export function DesktopSidebar({
                       : bus.upcomingStopName ?? unknown;
                   const catLabel =
                     bus.busCategory === 'unclassified'
-                      ? unknown
+                      ? t(language, 'apsrtcBusLabel')
                       : getCategoryLabel(language, bus.busCategory);
                   const plateOrDepot = bus.registrationNumber ?? bus.depot ?? unknown;
                   const freshnessDot =

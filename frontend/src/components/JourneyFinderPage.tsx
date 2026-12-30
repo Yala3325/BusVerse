@@ -13,6 +13,7 @@ import { BusPhoto } from '@/components/BusPhoto';
 import { CountrysideHero } from '@/components/CountrysideHero';
 import { fetchJourneyOptions, searchStops } from '@/services/journeyApi';
 import type {
+  BusCategory,
   DelayPrediction,
   JourneyLeg,
   JourneyOption,
@@ -103,7 +104,11 @@ function formatDuration(minutes: number | null, minUnit: string): string | null 
 }
 
 function safeCategoryLabel(language: Language, cat: string | null | undefined): string {
-  return getBusCategory(cat, language);
+  const norm = normalizeBusType(cat);
+  if (norm === 'unclassified') {
+    return language === 'te' ? 'APSRTC సర్వీస్' : 'APSRTC Service';
+  }
+  return getBusCategory(norm, language);
 }
 
 function parseDepSec(opt: JourneyOption): number {
@@ -321,6 +326,39 @@ export function JourneyFinderPage({
     if (!focusedRouteId) return 0;
     return vehicles.filter((v) => v.routeId === focusedRouteId).length;
   }, [vehicles, focusedRouteId]);
+
+  const vehicleMap = useMemo(() => {
+    const map = new Map<string, VehicleObservation>();
+    for (const v of vehicles) {
+      map.set(v.vehicleId, v);
+    }
+    return map;
+  }, [vehicles]);
+
+  const routeCategoryMap = useMemo(() => {
+    const buckets = new Map<string, Set<BusCategory>>();
+    for (const v of vehicles) {
+      if (!v.routeId) continue;
+      const cat = normalizeBusType(v.rawServiceType ?? v.busCategory, {
+        electric: v.busCategory === 'electric',
+      });
+      if (cat === 'unclassified') continue;
+      let set = buckets.get(v.routeId);
+      if (!set) {
+        set = new Set<BusCategory>();
+        buckets.set(v.routeId, set);
+      }
+      set.add(cat);
+    }
+    const resolved = new Map<string, BusCategory>();
+    for (const [routeId, cats] of buckets.entries()) {
+      if (cats.size === 1) {
+        const only = cats.values().next().value;
+        if (only) resolved.set(routeId, only);
+      }
+    }
+    return resolved;
+  }, [vehicles]);
 
   return (
     <div className="flex h-full flex-1 flex-col min-h-0 overflow-hidden bg-bv-bg">
@@ -561,6 +599,8 @@ export function JourneyFinderPage({
                           language={language}
                           option={opt}
                           isSelected={activeCardKey === cardKey}
+                          vehicleMap={vehicleMap}
+                          routeCategoryMap={routeCategoryMap}
                           onViewRoute={(leg) => {
                             setActiveCardKey(cardKey);
                             setFocusedRouteId(leg.routeId || null);
@@ -593,6 +633,8 @@ export function JourneyFinderPage({
                           language={language}
                           option={opt}
                           isSelected={activeCardKey === cardKey}
+                          vehicleMap={vehicleMap}
+                          routeCategoryMap={routeCategoryMap}
                           onViewRoute={(leg) => {
                             setActiveCardKey(cardKey);
                             setFocusedRouteId(leg.routeId || null);
@@ -689,12 +731,16 @@ function JourneyResultCard({
   language,
   option,
   isSelected,
+  vehicleMap,
+  routeCategoryMap,
   onViewRoute,
   onTrackLive,
 }: {
   language: Language;
   option: JourneyOption;
   isSelected: boolean;
+  vehicleMap: Map<string, VehicleObservation>;
+  routeCategoryMap: Map<string, BusCategory>;
   onViewRoute: (leg: JourneyLeg) => void;
   onTrackLive: (vehicleId: string, leg: JourneyLeg) => void;
 }) {
@@ -702,10 +748,24 @@ function JourneyResultCard({
   const unknown = t(language, 'unknownValue');
   const firstBusLeg = option.legs.find((l) => l.mode !== 'walk') ?? option.legs[0];
   const durText = formatDuration(option.totalDurationMinutes, t(language, 'minutesShort'));
-  const hasAnyLive = option.legs.some((l) => Boolean(l.liveVehicleId));
-  const normCat = normalizeBusType(firstBusLeg?.busCategory);
+  const matchedVehicle = firstBusLeg?.liveVehicleId ? vehicleMap.get(firstBusLeg.liveVehicleId) : undefined;
+  const hasAnyLive = option.legs.some(
+    (l) => Boolean(l.liveVehicleId) && (vehicleMap.size === 0 || vehicleMap.has(l.liveVehicleId!)),
+  );
+  const rawFromLeg = normalizeBusType(firstBusLeg?.busCategory);
+  const rawFromVehicle = matchedVehicle
+    ? normalizeBusType(matchedVehicle.rawServiceType ?? matchedVehicle.busCategory, {
+        electric: matchedVehicle.busCategory === 'electric',
+      })
+    : 'unclassified';
+  const normCat =
+    rawFromVehicle !== 'unclassified'
+      ? rawFromVehicle
+      : rawFromLeg !== 'unclassified'
+        ? rawFromLeg
+        : (firstBusLeg?.routeId && routeCategoryMap.get(firstBusLeg.routeId)) || 'unclassified';
   const badgeStyle = getBusBadgeColor(normCat);
-  const amenities = getBusAmenities(normCat, undefined, undefined, language);
+  const amenities = getBusAmenities(normCat, matchedVehicle?.ac, matchedVehicle?.seatsTotal, language);
 
   return (
     <li
@@ -719,6 +779,7 @@ function JourneyResultCard({
       <div className="flex items-start gap-3">
         <BusPhoto
           category={normCat}
+          rawServiceType={matchedVehicle?.rawServiceType}
           language={language}
           className="h-[72px] w-[72px] shrink-0 rounded-[10px]"
         />
@@ -726,7 +787,7 @@ function JourneyResultCard({
           <div className="flex items-start justify-between gap-2 text-xs">
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-bv-text">
-                {safeCategoryLabel(language, firstBusLeg?.busCategory)}
+                {safeCategoryLabel(language, normCat)}
               </p>
               <p className="truncate text-[11px] font-semibold text-bv-muted">
                 {firstBusLeg && (firstBusLeg.serviceNumber || firstBusLeg.shortName)
@@ -756,7 +817,7 @@ function JourneyResultCard({
             <span
               className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${badgeStyle.bg} ${badgeStyle.text} ${badgeStyle.border}`}
             >
-              {amenities.classLabel ?? safeCategoryLabel(language, firstBusLeg?.busCategory)}
+              {amenities.classLabel ?? safeCategoryLabel(language, normCat)}
             </span>
             {amenities.acLabel && (
               <span className="rounded border border-bv-border bg-bv-bg px-1.5 py-0.5 text-[10px] font-semibold text-bv-text">
@@ -843,7 +904,7 @@ function JourneyResultCard({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  {leg.liveVehicleId && (
+                  {leg.liveVehicleId && (vehicleMap.size === 0 || vehicleMap.has(leg.liveVehicleId)) && (
                     <button
                       type="button"
                       onClick={() => onTrackLive(leg.liveVehicleId!, leg)}

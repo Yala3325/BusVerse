@@ -171,7 +171,10 @@ export function MobileLiveMapPage({
       })
     : 'unclassified';
 
-  const busCategoryLabel = getBusCategory(selectedCategory, language);
+  const busCategoryLabel =
+    selectedCategory === 'unclassified'
+      ? t(language, 'apsrtcBusLabel')
+      : getBusCategory(selectedCategory, language);
   const amenities = getBusAmenities(
     selectedCategory,
     selectedBus?.ac,
@@ -308,7 +311,13 @@ export function MobileLiveMapPage({
           <FeedStatusBadge
             state={connectionState}
             language={language}
-            liveCount={feedStatus?.reportedVehicleCount ?? vehicles.length}
+            liveCount={
+              vehicles.length > 0
+                ? vehicles.length
+                : feedStatus?.freshVehicleCount !== null && feedStatus?.freshVehicleCount !== undefined
+                  ? feedStatus.freshVehicleCount + (feedStatus.staleVehicleCount ?? 0)
+                  : feedStatus?.reportedVehicleCount ?? 0
+            }
             feedStatus={feedStatus}
             frontendErrorKind={frontendErrorKind}
             nextReconnectInSec={nextReconnectInSec}

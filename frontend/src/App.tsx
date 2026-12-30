@@ -56,7 +56,7 @@ import type {
   ViewMode,
 } from '@/types/transit';
 import { t } from '@/utils/i18n';
-import { filterVehicles, type FreshnessFilter } from '@/utils/vehicleFilters';
+import { filterVehicles, isAvailableVehicle, type FreshnessFilter } from '@/utils/vehicleFilters';
 
 const Bus3DExplorer = lazy(() => import('@/components/Bus3DExplorer'));
 
@@ -166,19 +166,24 @@ export function App() {
     }
   }, [isDesktop, mobileRoute.fullPath]);
 
+  const availableVehicles = useMemo(
+    () => vehicles.filter(isAvailableVehicle),
+    [vehicles],
+  );
+
   const filteredVehicles = useMemo(
     () =>
-      filterVehicles(vehicles, {
+      filterVehicles(availableVehicles, {
         query: searchQuery,
         categories: selectedCategories,
         freshness: freshnessFilter,
       }),
-    [vehicles, searchQuery, selectedCategories, freshnessFilter],
+    [availableVehicles, searchQuery, selectedCategories, freshnessFilter],
   );
 
   const selectedBus = useMemo(
-    () => vehicles.find((bus) => bus.vehicleId === selectedVehicleId) ?? null,
-    [vehicles, selectedVehicleId],
+    () => availableVehicles.find((bus) => bus.vehicleId === selectedVehicleId) ?? null,
+    [availableVehicles, selectedVehicleId],
   );
 
   // Fetch gated ML delay prediction when a bus is selected on desktop.
@@ -260,7 +265,7 @@ export function App() {
 
   const handleSelectBusById = (vehicleId: string) => {
     setCoach3DOpen(false);
-    const match = vehicles.find((v) => v.vehicleId === vehicleId);
+    const match = availableVehicles.find((v) => v.vehicleId === vehicleId);
     if (match) {
       handleSelectBus(match);
     } else {
@@ -456,7 +461,12 @@ export function App() {
   const isSelectedBusSaved =
     selectedBus !== null && savedItems.some((item) => item.id === `bus:${selectedBus.vehicleId}`);
 
-  const liveCount = feedStatus?.reportedVehicleCount ?? vehicles.length;
+  const liveCount =
+    availableVehicles.length > 0
+      ? availableVehicles.length
+      : feedStatus?.freshVehicleCount !== null && feedStatus?.freshVehicleCount !== undefined
+        ? feedStatus.freshVehicleCount + (feedStatus.staleVehicleCount ?? 0)
+        : feedStatus?.reportedVehicleCount ?? 0;
   const usingCachedSnapshot =
     Boolean(feedStatus?.usingCachedSnapshot) ||
     connectionState === 'degraded' ||
@@ -464,7 +474,7 @@ export function App() {
 
   const handleToggleSaveLeg = (leg: JourneyLeg) => {
     if (leg.liveVehicleId) {
-      const liveMatch = vehicles.find((v) => v.vehicleId === leg.liveVehicleId);
+      const liveMatch = availableVehicles.find((v) => v.vehicleId === leg.liveVehicleId);
       if (liveMatch) {
         handleToggleSaveBus(liveMatch);
         return;
@@ -568,7 +578,7 @@ export function App() {
                 fromName={mobileFromName}
                 toName={mobileToName}
                 journeyDate={mobileDate}
-                vehicles={vehicles}
+                vehicles={availableVehicles}
                 savedItems={savedItems}
                 onBack={() => mobileGoBack('/')}
                 onEditSearch={() => mobileNavigate('/')}
@@ -595,7 +605,7 @@ export function App() {
                 searchQuery={searchQuery}
                 selectedCategories={selectedCategories}
                 viewMode={viewMode}
-                vehicles={vehicles}
+                vehicles={availableVehicles}
                 filteredVehicles={filteredVehicles}
                 selectedBus={selectedBus}
                 selectedBusRoute={selectedBusRoute}
@@ -679,7 +689,7 @@ export function App() {
                   language={language}
                   idPrefix="mobile-page"
                   activeTab={mobileRoute.page === 'nearby' ? 'nearby' : 'saved'}
-                  vehicles={vehicles}
+                  vehicles={availableVehicles}
                   savedItems={savedItems}
                   preselectedRoute={preselectedRoute}
                   onRemoveSaved={removeItem}
@@ -802,7 +812,7 @@ export function App() {
                 <Bus3DExplorer
                   language={language}
                   theme={theme}
-                  vehicles={vehicles}
+                  vehicles={availableVehicles}
                   selectedVehicleId={selectedVehicleId}
                   routeOverlay={routeOverlay}
                   onSelectVehicle={handleSelectBusById}
@@ -818,7 +828,7 @@ export function App() {
               language={language}
               theme={theme}
               viewMode={viewMode}
-              vehicles={vehicles}
+              vehicles={availableVehicles}
               selectedBus={selectedBus}
               selectedBusRoute={selectedBusRoute}
               delayPrediction={delayPrediction}
@@ -857,7 +867,7 @@ export function App() {
               viewMode={viewMode}
               connectionState={connectionState}
               searchQuery={searchQuery}
-              vehicles={vehicles}
+              vehicles={availableVehicles}
               filteredVehicles={filteredVehicles}
               selectedBus={selectedBus}
               selectedBusRoute={selectedBusRoute}
@@ -901,7 +911,7 @@ export function App() {
           ) : activeTab === 'explorer' ? (
             <TransitExplorerPage
               language={language}
-              vehicles={vehicles}
+              vehicles={availableVehicles}
               savedItems={savedItems}
               selectedBus={selectedBus}
               busRoute={selectedBusRoute}
@@ -932,7 +942,7 @@ export function App() {
               language={language}
               idPrefix={activeTab}
               activeTab={activeTab === 'nearby' ? 'nearby' : 'saved'}
-              vehicles={vehicles}
+              vehicles={availableVehicles}
               savedItems={savedItems}
               preselectedRoute={preselectedRoute}
               onRemoveSaved={removeItem}

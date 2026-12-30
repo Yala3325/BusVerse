@@ -120,7 +120,10 @@ export function MobileBusDetailsPage({
   const category = normalizeBusType(bus.rawServiceType ?? bus.busCategory, {
     electric: bus.busCategory === 'electric',
   });
-  const categoryName = getBusCategory(category, language);
+  const categoryName =
+    category === 'unclassified'
+      ? t(language, 'apsrtcBusLabel')
+      : getBusCategory(category, language);
   const badgeStyle = getBusBadgeColor(category);
   const amenities = getBusAmenities(category, bus.ac, bus.seatsTotal, language);
   const gpsStatus = getGPSStatus(bus, usingCachedSnapshot, language);

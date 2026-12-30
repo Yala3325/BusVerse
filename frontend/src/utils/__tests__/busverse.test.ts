@@ -34,7 +34,7 @@ import {
 import { projectVehiclesTo3D } from '@/utils/geo3d';
 import { getCategoryLabel, t, type TranslationKey } from '@/utils/i18n';
 import { computeTripProgress, computeRouteArcLengths, matchPointToRoute, splitRouteAtDistance } from '@/utils/roadMatch';
-import { filterVehicles } from '@/utils/vehicleFilters';
+import { filterVehicles, isAvailableVehicle } from '@/utils/vehicleFilters';
 import {
   animateVehicle,
   getVehicleHeading,
@@ -94,6 +94,13 @@ const SAMPLE_VEHICLES: VehicleObservation[] = [
 
 describe('Sanchari Yatra core frontend utilities', () => {
   it('filters vehicles by search query, category, and GPS freshness', () => {
+    expect(isAvailableVehicle(SAMPLE_VEHICLES[0])).toBe(true);
+    expect(isAvailableVehicle(SAMPLE_VEHICLES[1])).toBe(false);
+
+    expect(
+      filterVehicles(SAMPLE_VEHICLES, { query: '', categories: [], freshness: 'all' }),
+    ).toHaveLength(1);
+
     expect(
       filterVehicles(SAMPLE_VEHICLES, { query: 'AP39Z', categories: [], freshness: 'all' }),
     ).toHaveLength(1);

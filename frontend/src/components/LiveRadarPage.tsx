@@ -163,7 +163,6 @@ export function LiveRadarPage({
     { id: 'all', label: t(language, 'allFreshness'), dotClass: 'bg-[#B83208]' },
     { id: 'fresh', label: t(language, 'freshLabel'), dotClass: 'bg-[#16A34A]' },
     { id: 'stale', label: t(language, 'staleLabel'), dotClass: 'bg-amber-500' },
-    { id: 'unavailable', label: t(language, 'unavailableLabel'), dotClass: 'bg-red-500' },
   ];
 
   return (
@@ -209,7 +208,7 @@ export function LiveRadarPage({
               />
 
               {/* GPS Freshness Filter */}
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5">
                 {freshnessPills.map((fp) => {
                   const active = freshnessFilter === fp.id;
                   return (
@@ -291,7 +290,7 @@ export function LiveRadarPage({
                         : bus.upcomingStopName ?? unknown;
                     const catLabel =
                       bus.busCategory === 'unclassified'
-                        ? unknown
+                        ? t(language, 'apsrtcBusLabel')
                         : getCategoryLabel(language, bus.busCategory);
                     const plateOrDepot = bus.registrationNumber ?? bus.depot ?? unknown;
                     const freshnessDot =

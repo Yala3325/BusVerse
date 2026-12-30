@@ -129,13 +129,29 @@ function formatDateHeading(iso: string, language: Language): string {
 function resolveOptionCategory(
   leg: JourneyLeg | undefined,
   matchedVehicle: VehicleObservation | null,
+  routeCategoryMap?: Map<string, BusCategory>,
 ): BusCategory {
   if (matchedVehicle) {
-    return normalizeBusType(matchedVehicle.rawServiceType ?? matchedVehicle.busCategory, {
-      electric: matchedVehicle.busCategory === 'electric',
-    });
+    const fromVehicle = normalizeBusType(
+      matchedVehicle.rawServiceType ?? matchedVehicle.busCategory,
+      { electric: matchedVehicle.busCategory === 'electric' },
+    );
+    if (fromVehicle !== 'unclassified') return fromVehicle;
   }
-  return normalizeBusType(leg?.busCategory);
+  const fromLeg = normalizeBusType(leg?.busCategory);
+  if (fromLeg !== 'unclassified') return fromLeg;
+  if (leg?.routeId && routeCategoryMap) {
+    const fromRoute = routeCategoryMap.get(leg.routeId);
+    if (fromRoute && fromRoute !== 'unclassified') return fromRoute;
+  }
+  return 'unclassified';
+}
+
+function formatResultsCategoryName(category: BusCategory, language: Language): string {
+  if (category === 'unclassified') {
+    return language === 'te' ? 'APSRTC సర్వీస్' : 'APSRTC Service';
+  }
+  return getBusCategory(category, language);
 }
 
 /**
@@ -297,6 +313,31 @@ export function MobileSearchResultsPage({
     return map;
   }, [vehicles]);
 
+  const routeCategoryMap = useMemo(() => {
+    const buckets = new Map<string, Set<BusCategory>>();
+    for (const v of vehicles) {
+      if (!v.routeId) continue;
+      const cat = normalizeBusType(v.rawServiceType ?? v.busCategory, {
+        electric: v.busCategory === 'electric',
+      });
+      if (cat === 'unclassified') continue;
+      let set = buckets.get(v.routeId);
+      if (!set) {
+        set = new Set<BusCategory>();
+        buckets.set(v.routeId, set);
+      }
+      set.add(cat);
+    }
+    const resolved = new Map<string, BusCategory>();
+    for (const [routeId, cats] of buckets.entries()) {
+      if (cats.size === 1) {
+        const only = cats.values().next().value;
+        if (only) resolved.set(routeId, only);
+      }
+    }
+    return resolved;
+  }, [vehicles]);
+
   const availableStats = useMemo(() => {
     const catCounts = new Map<BusCategory, number>();
     let acCount = 0;
@@ -306,7 +347,7 @@ export function MobileSearchResultsPage({
     for (const opt of options) {
       const leg = opt.legs.find((l) => l.mode !== 'walk') ?? opt.legs[0];
       const matched = leg?.liveVehicleId ? vehicleMap.get(leg.liveVehicleId) ?? null : null;
-      const cat = resolveOptionCategory(leg, matched);
+      const cat = resolveOptionCategory(leg, matched, routeCategoryMap);
       if (cat !== 'unclassified') {
         catCounts.set(cat, (catCounts.get(cat) ?? 0) + 1);
       }
@@ -317,7 +358,7 @@ export function MobileSearchResultsPage({
     }
 
     return { catCounts, acCount, nonAcCount, liveCount };
-  }, [options, vehicleMap, language]);
+  }, [options, vehicleMap, routeCategoryMap, language]);
 
   const filterChips = useMemo(() => {
     const chips: Array<{ id: CategoryFilterKey; label: string }> = [
@@ -351,7 +392,7 @@ export function MobileSearchResultsPage({
     const filtered = options.filter((opt) => {
       const leg = opt.legs.find((l) => l.mode !== 'walk') ?? opt.legs[0];
       const matched = leg?.liveVehicleId ? vehicleMap.get(leg.liveVehicleId) ?? null : null;
-      const cat = resolveOptionCategory(leg, matched);
+      const cat = resolveOptionCategory(leg, matched, routeCategoryMap);
       const amenities = getBusAmenities(cat, matched?.ac, matched?.seatsTotal, language);
 
       if (filterKey === 'all') return true;
@@ -380,7 +421,7 @@ export function MobileSearchResultsPage({
       }
       return parseClockSeconds(aFirst?.departureTime ?? null) - parseClockSeconds(bFirst?.departureTime ?? null);
     });
-  }, [options, filterKey, sortKey, vehicleMap, language]);
+  }, [options, filterKey, sortKey, vehicleMap, routeCategoryMap, language]);
 
   const handleSelectPreview = async (idx: number, leg: JourneyLeg, scrollToMap: boolean) => {
     setSelectedCardIdx(idx);
@@ -570,8 +611,8 @@ export function MobileSearchResultsPage({
                 const matchedVehicle = mainLeg.liveVehicleId
                   ? vehicleMap.get(mainLeg.liveVehicleId) ?? null
                   : null;
-                const category = resolveOptionCategory(mainLeg, matchedVehicle);
-                const categoryName = getBusCategory(category, language);
+                const category = resolveOptionCategory(mainLeg, matchedVehicle, routeCategoryMap);
+                const categoryName = formatResultsCategoryName(category, language);
                 const badgeCls = getResultsCategoryBadgeCls(category);
                 const amenities = getBusAmenities(
                   category,
