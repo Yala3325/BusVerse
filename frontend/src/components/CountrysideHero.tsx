@@ -42,13 +42,6 @@ export function CountrysideHero({ language, compact = false }: CountrysideHeroPr
             onError={() => setImageReady(false)}
             className="block w-full h-auto object-cover object-center"
           />
-          {language === 'te' && (
-            <div className="bg-[#FFF9F0] px-4 pt-1.5 pb-1 text-center">
-              <p className="font-telugu text-[14px] font-bold text-[#B83208]">
-                {t(language, 'tagline')}
-              </p>
-            </div>
-          )}
         </div>
       ) : (
         <div className="mx-auto max-w-lg px-4 py-6 text-left">
