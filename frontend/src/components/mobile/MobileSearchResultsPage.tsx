@@ -1048,14 +1048,33 @@ export function MobileSearchResultsPage({
                         ) : (
                           <div
                             key={`l-${l.tripId}-${legIdx}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E9DAC8] bg-[#FFF9F0] px-2.5 py-2"
+                            className="space-y-2 rounded-lg border border-[#E9DAC8] bg-[#FFF9F0] px-2.5 py-2"
                           >
-                            <span className="font-semibold text-[#360B19]">
-                              {l.serviceNumber || l.shortName} · {l.fromStopName} → {l.toStopName}
-                            </span>
-                            <span className="font-bold text-[#B83208] tabular-nums">
-                              {formatClock(l.departureTime)}–{formatClock(l.arrivalTime)}
-                            </span>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-[#360B19]">
+                                {l.serviceNumber || l.shortName} · {l.fromStopName} → {l.toStopName}
+                              </span>
+                              <span className="font-bold text-[#B83208] tabular-nums">
+                                {formatClock(l.departureTime)}–{formatClock(l.arrivalTime)}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => onTrackBus(l)}
+                                className="flex min-h-[36px] items-center justify-center gap-1 rounded-[10px] border border-[#B83208] bg-[#FFF8ED] px-2 text-xs font-bold text-[#B83208]"
+                              >
+                                <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{t(language, 'trackLiveBtn')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleSelectPreview(tIdx, l, true)}
+                                className="flex min-h-[36px] items-center justify-center rounded-[10px] bg-[#B83208] px-2 text-xs font-bold text-white"
+                              >
+                                {t(language, 'showRouteBtn')}
+                              </button>
+                            </div>
                           </div>
                         ),
                       )}

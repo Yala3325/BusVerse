@@ -96,24 +96,63 @@ export function MobileBusDetailsPage({
 
   if (!bus) {
     return (
-      <div className="min-h-[calc(100dvh-60px)] bg-[#FFF9F0] p-4 space-y-4">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back"
-            className="flex h-11 w-11 items-center justify-center rounded-[12px] bg-[#FFFAF3] border border-[#E9DAC8] text-[#41091B]"
-          >
-            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-          </button>
-          <h1 className="font-serif text-[22px] font-bold text-[#41091B]">
-            {t(language, 'viewDetailsBtn')}
-          </h1>
+      <div className="min-h-[calc(100dvh-60px)] bg-[#FFF9F0] p-4 flex flex-col justify-between gap-4">
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back"
+              className="flex h-11 w-11 items-center justify-center rounded-[12px] bg-[#FFFAF3] border border-[#E9DAC8] text-[#41091B]"
+            >
+              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <h1 className="font-serif text-[22px] font-bold text-[#41091B]">
+              {t(language, 'viewDetailsBtn')}
+            </h1>
+          </div>
+          <EmptyState
+            title={
+              busRoute?.route.shortName
+                ? `${t(language, 'serviceLabelPrefix')} ${busRoute.route.shortName}`
+                : `${t(language, 'serviceLabelPrefix')} ${busId}`
+            }
+            body={t(language, 'statusScheduledUnconfirmed')}
+          />
         </div>
-        <EmptyState
-          title={t(language, 'loadingText')}
-          body={t(language, 'noBusSelectedExplorerBody')}
-        />
+
+        <button
+          type="button"
+          onClick={() =>
+            onViewRouteMap({
+              vehicleId: busId,
+              registrationNumber: null,
+              tripId: busRoute?.route.routeId ?? busId,
+              routeId: busRoute?.route.routeId ?? busId,
+              serviceNumber: busRoute?.route.shortName ?? busId,
+              busCategory: 'unclassified',
+              ac: null,
+              depot: null,
+              latitude: null,
+              longitude: null,
+              bearing: null,
+              speedKmh: null,
+              observedAt: null,
+              receivedAt: new Date().toISOString(),
+              freshness: 'unavailable',
+              currentStatus: null,
+              currentStopSequence: null,
+              upcomingStopId: null,
+              upcomingStopDelaySec: null,
+              upcomingEtaAt: null,
+              etaSource: null,
+            })
+          }
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-[12px] bg-[#B83208] hover:bg-[#962706] text-[16px] font-bold text-white shadow-sm"
+        >
+          <Crosshair className="h-4 w-4" aria-hidden="true" />
+          <span>{t(language, 'trackLiveBtn')}</span>
+        </button>
       </div>
     );
   }

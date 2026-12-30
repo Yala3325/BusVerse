@@ -518,7 +518,7 @@ function attachBusLayers(
       layout: {
         'icon-image': ['coalesce', ['get', 'iconId'], 'bus-svg-default'],
         'icon-size': ['interpolate', ['linear'], ['zoom'], 5, 0.24, 7, 0.3, 10, 0.44],
-        'icon-rotate': ['to-number', ['get', 'bearing'], 0],
+        'icon-rotate': ['coalesce', ['get', 'bearing'], 0],
         'icon-rotation-alignment': 'map',
         'icon-allow-overlap': true,
       },
@@ -567,7 +567,7 @@ function attachBusLayers(
           19,
           1.05,
         ],
-        'icon-rotate': ['to-number', ['get', 'bearing'], 0],
+        'icon-rotate': ['coalesce', ['get', 'bearing'], 0],
         'icon-rotation-alignment': 'map',
         'icon-allow-overlap': true,
       },

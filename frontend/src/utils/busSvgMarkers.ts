@@ -305,14 +305,28 @@ export async function registerRealisticBusIcons(map: maplibregl.Map): Promise<vo
     }
   }
 
+  // Pre-seed exact 2x transparent placeholders synchronously so MapLibre never logs missing-image warnings on frame 1
+  const emptyBusCanvas = document.createElement('canvas');
+  emptyBusCanvas.width = w * 2;
+  emptyBusCanvas.height = h * 2;
+  const emptyBusData = emptyBusCanvas.getContext('2d')?.getImageData(0, 0, w * 2, h * 2) ?? null;
+
   const tasks: Array<Promise<void>> = Object.values(BUS_LIVERY_SPECS).map(async (spec) => {
     try {
+      if (emptyBusData && !map.hasImage(spec.iconId)) {
+        map.addImage(spec.iconId, emptyBusData, { pixelRatio: 2 });
+      }
       const staticImg = await loadImageUrl(spec.assetPath, w, h).catch(() =>
         loadImageUrl(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(buildTopViewBusSvg(spec, w))}`, w, h),
       );
       const raster = rasterizeImageToHiDpiData(staticImg, w, h, 2);
       if (map.hasImage(spec.iconId)) {
-        map.updateImage(spec.iconId, raster);
+        if (raster instanceof ImageData && raster.width === w * 2 && raster.height === h * 2) {
+          map.updateImage(spec.iconId, raster);
+        } else {
+          map.removeImage(spec.iconId);
+          map.addImage(spec.iconId, raster, { pixelRatio: 2 });
+        }
       } else {
         map.addImage(spec.iconId, raster, { pixelRatio: 2 });
       }
