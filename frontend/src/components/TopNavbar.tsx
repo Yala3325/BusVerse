@@ -59,17 +59,17 @@ export function TopNavbar({
   ];
 
   return (
-    <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-bv-border bg-bv-surface px-4 sm:px-6 text-bv-text">
+    <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-[#E9DAC8] bg-[#FFF9F0] px-3 xl:px-6 text-[#360B19] shadow-sm dark:border-bv-border dark:bg-bv-surface dark:text-bv-text">
       <button
         type="button"
         onClick={() => onSelectTab('journey')}
-        className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0045EE] rounded-lg"
+        className="shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83208] rounded-lg"
       >
         <BrandLogo language={language} theme={theme} />
       </button>
 
       {/* Desktop Navigation Tabs */}
-      <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-1">
+      <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-0.5 xl:gap-1 min-w-0">
         {navItems.map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;
           return (
@@ -78,10 +78,10 @@ export function TopNavbar({
               type="button"
               onClick={() => onSelectTab(id)}
               aria-current={active ? 'page' : undefined}
-              className={`inline-flex h-11 items-center gap-1.5 rounded-[12px] px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex h-10 xl:h-11 items-center gap-1 xl:gap-1.5 rounded-[12px] px-2.5 xl:px-3.5 text-[11px] xl:text-xs font-semibold transition-colors whitespace-nowrap ${
                 active
-                  ? 'bg-[#0045EE] text-white'
-                  : 'text-[#253858] dark:text-slate-200 hover:bg-[#EAF3FF] hover:text-[#0045EE] dark:hover:bg-white/10'
+                  ? 'bg-[#B83208] text-white'
+                  : 'text-[#360B19] dark:text-[#FFF9F0] hover:bg-[#FCE1D6] hover:text-[#B83208] dark:hover:bg-white/10'
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -92,7 +92,7 @@ export function TopNavbar({
       </nav>
 
       {/* Right Status & Preferences */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
         <FeedStatusBadge
           state={connectionState}
           language={language}
@@ -108,7 +108,7 @@ export function TopNavbar({
           type="button"
           onClick={onToggleLanguage}
           aria-label="Switch language"
-          className="inline-flex h-10 items-center gap-1 rounded-[12px] border border-bv-border bg-bv-bg px-3 text-xs font-semibold text-bv-text hover:border-[#0045EE] hover:text-[#0045EE]"
+          className="inline-flex h-10 items-center gap-1 rounded-[12px] border border-[#E9DAC8] bg-[#FFFAF3] px-2 xl:px-3 text-xs font-semibold text-[#360B19] hover:border-[#B83208] hover:text-[#B83208] dark:border-bv-border dark:bg-bv-bg dark:text-bv-text"
         >
           <Languages className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{t(language, 'switchLanguage')}</span>
@@ -119,7 +119,7 @@ export function TopNavbar({
           onClick={onToggleTheme}
           aria-label={theme === 'dark' ? t(language, 'switchToLight') : t(language, 'switchToDark')}
           title={theme === 'dark' ? t(language, 'switchToLight') : t(language, 'switchToDark')}
-          className="flex h-10 w-10 items-center justify-center rounded-[12px] border border-bv-border bg-bv-bg text-bv-text hover:border-[#0045EE]"
+          className="flex h-10 w-10 items-center justify-center rounded-[12px] border border-[#E9DAC8] bg-[#FFFAF3] text-[#360B19] hover:border-[#B83208] dark:border-bv-border dark:bg-bv-bg dark:text-bv-text"
         >
           {theme === 'dark' ? (
             <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />

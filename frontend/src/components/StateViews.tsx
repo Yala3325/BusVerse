@@ -28,7 +28,7 @@ interface EmptyStateProps {
 export function EmptyState({ title, body, icon }: EmptyStateProps) {
   return (
     <div className="flex flex-col items-center justify-center rounded-xl border border-bv-border bg-bv-bg p-6 text-center">
-      <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-[#EAF3FF] text-[#0045EE] dark:bg-white/10 dark:text-[#60A5FA]">
+      <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-[#FCE1D6] text-[#B83208] dark:bg-white/10 dark:text-[#F4A261]">
         {icon ?? <Bus className="h-5 w-5" aria-hidden="true" />}
       </div>
       <h3 className="text-sm font-semibold text-bv-text">{title}</h3>

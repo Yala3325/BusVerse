@@ -160,7 +160,7 @@ export function LiveRadarPage({
   }, [vehicles]);
 
   const freshnessPills: Array<{ id: FreshnessFilter; label: string; dotClass: string }> = [
-    { id: 'all', label: t(language, 'allFreshness'), dotClass: 'bg-[#0045EE]' },
+    { id: 'all', label: t(language, 'allFreshness'), dotClass: 'bg-[#B83208]' },
     { id: 'fresh', label: t(language, 'freshLabel'), dotClass: 'bg-[#16A34A]' },
     { id: 'stale', label: t(language, 'staleLabel'), dotClass: 'bg-amber-500' },
     { id: 'unavailable', label: t(language, 'unavailableLabel'), dotClass: 'bg-red-500' },
@@ -219,7 +219,7 @@ export function LiveRadarPage({
                       onClick={() => onChangeFreshness(fp.id)}
                       aria-pressed={active}
                       className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${active
-                        ? 'border-[#0045EE] bg-[#EAF3FF] text-[#0045EE] dark:border-[#60A5FA] dark:text-[#60A5FA]'
+                        ? 'border-[#B83208] bg-[#FCE1D6] text-[#B83208] dark:border-[#F4A261] dark:text-[#F4A261]'
                         : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
                         }`}
                     >
@@ -237,7 +237,7 @@ export function LiveRadarPage({
                   aria-pressed={selectedCategories.length === 0}
                   onClick={onClearCategories}
                   className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${selectedCategories.length === 0
-                    ? 'border-[#0045EE] bg-[#0045EE] text-white'
+                    ? 'border-[#B83208] bg-[#B83208] text-white'
                     : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
                     }`}
                 >
@@ -252,7 +252,7 @@ export function LiveRadarPage({
                       aria-pressed={selected}
                       onClick={() => onToggleCategory(category)}
                       className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${selected
-                        ? 'border-[#0045EE] bg-[#0045EE] text-white'
+                        ? 'border-[#B83208] bg-[#B83208] text-white'
                         : 'border-bv-border bg-bv-bg text-bv-muted hover:text-bv-text'
                         }`}
                     >

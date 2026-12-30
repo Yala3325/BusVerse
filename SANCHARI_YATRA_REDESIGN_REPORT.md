@@ -1,59 +1,49 @@
-# Sanchari Yatra (`సంచారి యాత్ర`) — Complete Redesign & Live Tracking Report
+# Sanchari Yatra (`సంచారి యాత్ర`) — Warm Cream & Terracotta Redesign Report
 
 **Tagline:** `మీ ప్రయాణానికి మా తోడు` (*Your Travel Companion*)  
-**Platform Type:** Independent APSRTC live bus searching, journey planning & real-time GPS tracking website for Andhra Pradesh  
-**Additional Cost:** ₹0 (Vercel frontend + Serverless Functions, Render FastAPI backend, OpenFreeMap/OSM, Reclaim.city GTFS/GTFS-RT, Wikimedia Commons CC-licensed coach photos)
+**Design Theme:** Traditional Warm Cream (`#FFF9F0` / `#FFFAF3`), Terracotta (`#B83208`), Dark Maroon (`#41091B`), Serif Headings (`Merriweather` / `Lora`) + `Inter` + `Noto Sans Telugu`  
+**Additional Cost:** ₹0 (Vercel frontend + Serverless Functions, Render FastAPI backend, OpenFreeMap/OSM, Reclaim.city GTFS/GTFS-RT)
 
-> **Independence Disclosure:** Sanchari Yatra is an independent passenger platform and is **not** an official APSRTC or government application. No vehicles, registration plates, route schedules, ETAs, or GPS coordinates are ever fabricated.
-
----
-
-## 1. Updated Project Structure & Modified Files
-
-- **Branding & Vector Logos:**
-  - `frontend/public/branding/sanchari-yatra-logo.svg` (Royal Blue `#0045EE` pin, white front-facing bus, clear blue windshield `#7CC4FF`, twin headlights, side mirrors, wheels, `#00D6B2` turquoise curved route & destination point, `Sanchari Yatra` spaced `#081733`/`#0045EE` wordmark)
-  - `frontend/public/branding/sanchari-yatra-icon.svg` (Standalone transparent vector icon)
-  - `frontend/public/branding/sanchari-yatra-dark.svg` (White & light-blue wordmark variant)
-  - `frontend/public/branding/sanchari-yatra-telugu.svg` (`సంచారి యాత్ర` + `మీ ప్రయాణానికి మా తోడు` Telugu wordmark)
-  - `frontend/public/favicon.svg`
-  - `scripts/generate_sanchari_yatra_branding.py` (Generates `favicon.ico`, `apple-touch-icon.png`, `icon-192x192.png`, `icon-512x512.png`, `og-image.png`, and `public/images/hero/andhra-landscape.webp`)
-- **Metadata & Design System:**
-  - `frontend/index.html`, `frontend/public/manifest.webmanifest` (`Sanchari Yatra | APSRTC Live Bus Tracking`)
-  - `frontend/tailwind.config.ts`, `frontend/src/styles/index.css` (`#0045EE`, `#0039CC`, `#081733`, `#F8FAFC`, `#DCE3ED`, `#EAF3FF`, `#16A34A`, `#DCFCE7`, `#00DCC8`, `#00D6B2`)
-- **Reusable Core UI & Motion Components:**
-  - `frontend/src/components/BrandLogo.tsx` (`SanchariPinIcon` + `BrandLogo`)
-  - `frontend/src/components/CountrysideHero.tsx` (`/images/hero/andhra-landscape.webp` + fallback SVG + upper-left heading & Telugu tagline)
-  - `frontend/src/components/BusPhoto.tsx` (`object-contain` APSRTC `.webp` vehicle preview)
-  - `frontend/src/components/mobile/MobileHeader.tsx`, `TopNavbar.tsx`, `StateViews.tsx`
-  - `frontend/src/components/mobile/MobileJourneySearchPage.tsx` (Screen 1 `/`)
-  - `frontend/src/components/mobile/MobileSearchResultsPage.tsx` (Screen 2 `/results`)
-  - `frontend/src/components/mobile/MobileLiveMapPage.tsx`, `RadarViewport.tsx` (Screen 3 `/live`)
-  - `frontend/src/components/mobile/MobileBusDetailsPage.tsx` (Screen 4 `/bus/:id`)
-  - `frontend/src/components/mobile/MobileSecondaryPages.tsx` (Recent Searches, Settings with location check & local storage clear, About Sanchari Yatra)
+> **Independence Disclosure:** Sanchari Yatra is an independent passenger platform and is **not** an official APSRTC or government application. No vehicles, registration plates, route schedules, ETAs, fares, or GPS positions are ever fabricated.
 
 ---
 
-## 2. Genuine APSRTC Photographs & Miniature Vehicle SVGs
+## 1. Visual Design System, Logo & Responsive Foundation
 
-- **Actual Service-Category Photos (`frontend/public/images/buses/*.webp`):**
-  - 15 CC-licensed Wikimedia Commons APSRTC photographs (`palle-velugu`, `express`, `ultra-deluxe`, `super-luxury`, `indra`, `garuda`, `garuda-plus`, `amaravathi`, `metro-express`, `city-ordinary`, `sapthagiri-express`, `vennela`, `dolphin-cruise`, `green-metro`, `default`), documented in `docs/BUS_IMAGE_SOURCES.md`. `Night Rider` lacks a verified Commons photograph and renders `default.webp`.
-- **Automatic Bus Type Identification (`frontend/src/utils/busCategories.ts`):**
-  - Centralized helpers (`normalizeBusCategory`, `getBusCategory`, `getBusPhoto`, `getBusMarker`, `getBusBadgeColor`, `getBusLiveStatus`, `getBusDetails`, `getGPSStatus`) normalize provider spelling variants (e.g. `PALLEVELUGU`/`PALLE VELUGU`, `SUPERLUXURY`/`SUPER LUXURY`) from joined `vehicles_info.json` and GTFS records without guessing unknown codes (`"Y"` -> `Service type unavailable`).
-- **2.5D Top-View Miniature Vehicle SVGs (`frontend/public/vehicles/*.svg`):**
-  - 10 North-facing (`0°`) transparent coaches (`palle-velugu`, `express`, `super-luxury`, `ultra-deluxe`, `indra`, `garuda`, `garuda-plus`, `amaravathi`, `city-ordinary`, `default`) scaled dynamically by zoom, rotated via shortest-angle interpolation (`lerpAngleDeg`), and paired with a pulsing `#00DCC8` cyan halo when selected.
-
----
-
-## 3. Live Feed Reliability, Road Motion & Localization
-
-- **Live Feed Root Cause & Safeguards (`frontend/api/live/*`, `useLiveVehicles.ts`):**
-  - Same-origin Vercel Serverless Functions avoid browser CORS blocks and Render free-tier cold starts for live telemetry (`>= 25s` cache TTL, automatic retry + exponential backoff with jitter, abortable requests, preserved last-successful snapshots, honest `"Last known location"` / `"Tracking unavailable"` pills).
-- **Bilingual Support (`frontend/src/locales/en.json`, `te.json`):**
-  - Complete English and `Noto Sans Telugu` translations for all four primary pages, filters, status pills, timeline, Settings, and About disclosures without altering registration plates or internal service IDs.
+- **Exact Color Tokens (`tailwind.config.ts`, `frontend/src/styles/index.css`):**
+  - Primary Terracotta: `#B83208` (Hover `#962706`)
+  - Dark Maroon Headings: `#41091B`
+  - Logo Palette: Navy `#062654`, Orange `#B7350B`, Green `#16853B`
+  - Main Cream Background: `#FFF9F0` · Card Surface: `#FFFAF3` · Warm Border: `#E9DAC8`
+  - Primary Text: `#360B19` · Secondary Text: `#65564F` · Live Green: `#15803D`
+  - Selected Tint: `#FCE1D6` · Map Highlighted Route: `#C44317` · Selected Halo: `rgba(255, 100, 60, 0.2)`
+- **Typography & Mobile Viewport (`frontend/index.html`, `frontend/src/styles/index.css`):**
+  - Loaded `Merriweather` (700/900 serif), `Inter`, and `Noto Sans Telugu`; responsive `clamp()` sizing across hero headings (`clamp(30px, 8.5vw, 46px)`), page headings, category titles, and departure timings.
+  - Enforced `viewport-fit=cover`, `min-height: 100dvh`, `16px` input font size (preventing mobile Safari auto-zoom), flexible CSS Grid (`minmax(0, 1fr)`), `min-width: 0`, and zero `overflow-x: hidden` workarounds.
+- **Sanchari Yatra Logo & Cream Header (`BrandLogo.tsx`, `MobileHeader.tsx`, `TopNavbar.tsx`, `public/branding/*.svg`, `scripts/generate_sanchari_yatra_branding.py`):**
+  - Deep navy (`#062654`) location pin with crisp white front-facing bus + green (`#16853B`) curved journey line, paired with bold serif **`Sanchari` (`#062654`) `Yatra` (`#B7350B`)** / **`సంచారి యాత్ర`** wordmark.
+  - Cream `60px` sticky header (`#FFF9F0`, `border-[#E9DAC8]`) with `max-w-[65%]` logo box and `44×44px` dark maroon hamburger menu.
 
 ---
 
-## 4. Verification Status & Free-Tier Considerations
+## 2. Four Redesigned Mobile Screens & Desktop Alignment
 
-- **Verification Status:** Pending post-edit build (`generate_sanchari_yatra_branding.py`, `npm test`, `npm run build`) and live deployment verification across `320px–1440px` viewports and multi-poll GPS updates on Vercel (`https://bus-verse.vercel.app/`). Observed test counts, screenshot inspections, and multi-poll GPS results will be appended directly here after running.
-- **Free-Tier Considerations:** Polling interval stays conservative (`>= 25–30s` edge caching) to respect Reclaim.city bandwidth and stay within Vercel Hobby function invocation limits; timetable search falls back gracefully when backend cold starts occur.
+1. **Screen 1 — Homepage (`MobileJourneySearchPage.tsx`, `CountrysideHero.tsx`):**
+   - Map-free layout with daylight Andhra Pradesh landscape hero (`clamp(240px, 38svh, 360px)`), HTML maroon serif `"Find your bus"` + curved terracotta underline SVG + Telugu tagline.
+   - Overlapping cream `#FFFAF3` search card (`rounded-[18px]`): `#B83208` `From` & `To` location inputs with thin separator and reserved right gutter for the circular swap button, IST `Today`/`Tomorrow` terracotta/cream pills + custom date picker, `52px` `#B83208` **Find buses** button, responsive `Live map` / `Nearby stops` Quick Actions (`1-col` fallback `<340px`), and `localStorage` Recent Journeys with `Today` / `Yesterday` badges.
+2. **Screen 2 — Bus Search Results (`MobileSearchResultsPage.tsx`):**
+   - Top bar with orange bus icon, maroon serif corridor heading, actual `X buses found` count, horizontally scrollable filter chips (`All`, `Palle Velugu`, `Express`, `Super Luxury`, `Ultra Deluxe`, `AC`, `Non-AC`, `Live`) displaying actual counts, and 4 sort options.
+   - Horizontal responsive CSS Grid cards (`46%` coach `.webp` photo left + category badge (`Light green`/`Light blue`/`Light red`/`Light purple`), large bold departure time, corridor, duration right + full-width bottom **`Track`** outlined terracotta and **`View route`** filled terracotta buttons).
+3. **Screen 3 — Live Tracking Map (`RadarViewport.tsx`, `MobileLiveMapPage.tsx`, `MapControls.tsx`):**
+   - Warm map styling (`#F5EEDC` land, `#DCE8C8` green areas, `#A8DBE8` water, `#C44317` route with white arrows, `rgba(255, 100, 60, 0.2)` orange halo around selected coach).
+   - Realistic top-view 2.5D SVG miniature coaches (`public/vehicles/*.svg`) driven by `requestAnimationFrame` timestamp interpolation + shortest-angle road curvature rotation + `ResizeObserver` & `orientationchange` resizing.
+   - Draggable cream bottom sheet (`~24dvh` collapsed / `55dvh` half / `85dvh` expanded) with category `.webp` photo, speed, GPS freshness, full-width `#B83208` **Follow bus** button, and safe-area padding.
+4. **Screen 4 — Bus Details (`MobileBusDetailsPage.tsx`):**
+   - Large top bus category photo stage overlapped by a rounded cream (`#FFF9F0`) panel featuring bold serif category headline, horizontal Departure/Arrival/Duration row, vertical terracotta stop timeline (green completion checkmarks, **light peach `#FCE1D6`** current stop highlight, upcoming stops), compact route map, generous bottom clearance (`pb-24`), and sticky **`Track on map`** terracotta button.
+
+---
+
+## 3. Build & Browser Verification Status
+
+- Earlier Royal Blue (`#0045EE`) build `bd86ba2` passed `13/13` unit tests, built cleanly on Vercel, returned `/health` HTTP `200` on Render, and demonstrated multi-poll live GPS movement (`5,993` → `5,997` buses) in Chrome.
+- **Current Warm Cream & Terracotta redesign status:** Code changes saved in `D:\BusVerse`; awaiting local execution of `python scripts\generate_sanchari_yatra_branding.py`, `npm test`, `npm run build`, and `git push origin main` (`run_command` returns `Access is denied..` in this sandbox), followed by multi-viewport Chrome QA (`320px` through `1920px`).

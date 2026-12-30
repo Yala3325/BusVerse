@@ -49,7 +49,7 @@ export function AttributionModal({ language, isOpen, onClose }: AttributionModal
                 href="https://github.com/reclaimchennai/apsrtc"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-0.5 font-medium text-[#0045EE] dark:text-[#60A5FA] hover:underline"
+                className="inline-flex items-center gap-0.5 font-medium text-[#B83208] dark:text-[#F4A261] hover:underline"
               >
                 reclaim.city (ODbL v1.0 / DbCL v1.0)
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -65,7 +65,7 @@ export function AttributionModal({ language, isOpen, onClose }: AttributionModal
                 href="https://www.openstreetmap.org/copyright"
                 target="_blank"
                 rel="noreferrer"
-                className="font-medium text-[#0045EE] dark:text-[#60A5FA] hover:underline"
+                className="font-medium text-[#B83208] dark:text-[#F4A261] hover:underline"
               >
                 OpenStreetMap contributors
               </a>{' '}

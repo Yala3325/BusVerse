@@ -374,7 +374,7 @@ export function JourneyFinderPage({
                   setSelectedTo(prevStop);
                   setToQuery(prevQ);
                 }}
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-bv-border bg-bv-bg text-bv-text hover:border-[#0045EE] hover:text-[#0045EE]"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-bv-border bg-bv-bg text-[#B83208] hover:border-[#B83208] hover:bg-[#FCE1D6]"
               >
                 <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -421,7 +421,7 @@ export function JourneyFinderPage({
                 value={journeyDate}
                 min={todayIso}
                 onChange={(e) => setJourneyDate(e.target.value || todayIso)}
-                className="h-10 w-full rounded-lg border border-bv-border bg-bv-bg px-2.5 text-xs sm:text-sm font-medium text-bv-text focus:border-[#0045EE] focus:bg-bv-surface focus:outline-none"
+                className="h-10 w-full rounded-lg border border-bv-border bg-bv-bg px-2.5 text-xs sm:text-sm font-medium text-bv-text focus:border-[#B83208] focus:bg-bv-surface focus:outline-none"
               />
             </div>
 
@@ -429,7 +429,7 @@ export function JourneyFinderPage({
               type="button"
               disabled={!fromQuery.trim() || !toQuery.trim() || isLoading}
               onClick={() => void runSearch()}
-              className="flex h-10 items-center justify-center gap-2 rounded-[12px] bg-[#0045EE] px-5 text-xs sm:text-sm font-semibold text-white shadow-sm hover:bg-[#0039CC] disabled:opacity-45"
+              className="flex h-10 items-center justify-center gap-2 rounded-[12px] bg-[#B83208] px-5 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-[#962706] disabled:opacity-45"
             >
               <Search className="h-4 w-4" aria-hidden="true" />
               <span>{t(language, 'findJourneys')}</span>
@@ -485,7 +485,7 @@ export function JourneyFinderPage({
                           setSelectedTo(null);
                           void runSearch(pair.from, pair.to);
                         }}
-                        className="rounded-lg border border-bv-border bg-bv-bg px-2.5 py-1.5 text-xs font-semibold text-bv-text hover:border-[#0045EE] hover:text-[#0045EE]"
+                        className="rounded-lg border border-bv-border bg-bv-bg px-2.5 py-1.5 text-xs font-semibold text-bv-text hover:border-[#B83208] hover:text-[#B83208]"
                       >
                         {pair.from} → {pair.to}
                       </button>
@@ -521,7 +521,7 @@ export function JourneyFinderPage({
                       onClick={() => setSortBy(key)}
                       className={`rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
                         sortBy === key
-                          ? 'bg-[#0045EE] text-white'
+                          ? 'bg-[#B83208] text-white'
                           : 'text-bv-muted hover:bg-bv-bg hover:text-bv-text'
                       }`}
                     >
@@ -549,7 +549,7 @@ export function JourneyFinderPage({
               {/* Direct Services */}
               {directOptions.length > 0 && (
                 <section className="space-y-2">
-                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-[#0045EE] dark:text-[#60A5FA]">
+                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-[#B83208] dark:text-[#F4A261]">
                     {t(language, 'directServicesHeading')} ({directOptions.length})
                   </h2>
                   <ul className="space-y-2.5">
@@ -711,8 +711,8 @@ function JourneyResultCard({
     <li
       className={`rounded-[16px] border bg-bv-surface p-3.5 shadow-sm transition-colors ${
         isSelected
-          ? 'border-[#0045EE] ring-2 ring-[#0045EE]/20'
-          : 'border-bv-border hover:border-[#0045EE]/50'
+          ? 'border-[#B83208] ring-2 ring-[#B83208]/20'
+          : 'border-bv-border hover:border-[#B83208]/50'
       }`}
     >
       {/* Header Badges + Actual Category Photo */}
@@ -737,7 +737,7 @@ function JourneyResultCard({
             <div className="flex shrink-0 items-center gap-1">
               {durText && (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-bv-text">
-                  <Clock className="h-3.5 w-3.5 text-[#0045EE]" aria-hidden="true" />
+                  <Clock className="h-3.5 w-3.5 text-[#B83208]" aria-hidden="true" />
                   {durText}
                 </span>
               )}
@@ -804,7 +804,7 @@ function JourneyResultCard({
                 : ''}
             </p>
           </div>
-          <div className="shrink-0 text-right font-bold text-[#0045EE] dark:text-[#60A5FA]">
+          <div className="shrink-0 text-right font-bold text-[#B83208] dark:text-[#F4A261]">
             {formatClock(firstBusLeg.departureTime) ?? unknown} →{' '}
             {formatClock(option.legs[option.legs.length - 1]?.arrivalTime ?? firstBusLeg.arrivalTime) ?? unknown}
           </div>
@@ -827,7 +827,7 @@ function JourneyResultCard({
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <div className="flex items-center gap-1.5">
                     {(leg.serviceNumber || leg.shortName) && (
-                      <span className="rounded bg-[#0045EE] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      <span className="rounded bg-[#B83208] px-1.5 py-0.5 text-[10px] font-bold text-white">
                         {leg.serviceNumber || leg.shortName}
                       </span>
                     )}
@@ -859,7 +859,7 @@ function JourneyResultCard({
                   <button
                     type="button"
                     onClick={() => onViewRoute(leg)}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#0045EE]/40 bg-bv-surface px-2.5 py-1.5 text-[11px] font-semibold text-[#0045EE] dark:text-[#60A5FA] hover:bg-[#EAF3FF]"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#B83208]/45 bg-bv-surface px-2.5 py-1.5 text-[11px] font-semibold text-[#B83208] dark:text-[#F4A261] hover:bg-[#FCE1D6]"
                   >
                     <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{t(language, 'showRouteBtn')}</span>
@@ -906,7 +906,7 @@ function AutocompleteInput({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="h-10 w-full rounded-lg border border-bv-border bg-bv-bg px-3 text-xs sm:text-sm text-bv-text placeholder:text-bv-muted focus:border-[#0045EE] focus:bg-bv-surface focus:outline-none"
+        className="h-10 w-full rounded-lg border border-bv-border bg-bv-bg px-3 text-xs sm:text-sm text-bv-text placeholder:text-bv-muted focus:border-[#B83208] focus:bg-bv-surface focus:outline-none"
       />
       {options.length > 0 && (
         <ul className="absolute left-0 right-0 top-11 z-50 max-h-56 overflow-y-auto divide-y divide-bv-border rounded-lg border border-bv-border bg-bv-surface shadow-xl">

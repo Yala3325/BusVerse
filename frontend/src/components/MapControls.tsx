@@ -16,7 +16,7 @@ interface MapControlsProps {
 }
 
 /**
- * Compact floating map controls supporting desktop 2D/3D/Reset and mobile 44x44px touch buttons.
+ * Compact warm-cream floating map controls keeping >=44px touch targets above the bottom sheet.
  */
 export function MapControls({
   language,
@@ -31,7 +31,7 @@ export function MapControls({
   onResetView,
 }: MapControlsProps) {
   const sizeCls = touchLarge ? 'h-11 w-11' : 'h-10 w-10';
-  const buttonBase = `flex ${sizeCls} items-center justify-center rounded-[14px] border border-[#DCE3ED] bg-white text-[#081733] shadow-md transition-colors hover:border-[#0045EE] hover:text-[#0045EE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0045EE]`;
+  const buttonBase = `flex ${sizeCls} items-center justify-center rounded-[14px] border border-[#E9DAC8] bg-[#FFFAF3] text-[#41091B] shadow-md transition-colors hover:border-[#B83208] hover:text-[#B83208] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83208]`;
 
   return (
     <div className="flex flex-col gap-2" aria-label="Map controls">
@@ -42,10 +42,10 @@ export function MapControls({
           aria-label={t(language, 'viewModeLabel')}
           aria-pressed={viewMode === '3d'}
           title={t(language, 'viewModeLabel')}
-          className={`flex ${sizeCls} items-center justify-center rounded-[14px] border shadow-md text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0045EE] ${
+          className={`flex ${sizeCls} items-center justify-center rounded-[14px] border shadow-md text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83208] ${
             viewMode === '3d'
-              ? 'border-[#0045EE] bg-[#0045EE] text-white'
-              : 'border-[#DCE3ED] bg-white text-[#081733] hover:border-[#0045EE] hover:text-[#0045EE]'
+              ? 'border-[#B83208] bg-[#B83208] text-white'
+              : 'border-[#E9DAC8] bg-[#FFFAF3] text-[#41091B] hover:border-[#B83208] hover:text-[#B83208]'
           }`}
         >
           {viewMode === '3d' ? t(language, 'view3d') : t(language, 'view2d')}
@@ -60,17 +60,17 @@ export function MapControls({
           title={t(language, 'locateMe')}
           className={buttonBase}
         >
-          <LocateFixed className="h-4 w-4 text-[#0045EE]" aria-hidden="true" />
+          <LocateFixed className="h-4 w-4 text-[#B83208]" aria-hidden="true" />
         </button>
       )}
 
-      <div className="flex flex-col overflow-hidden rounded-[14px] border border-[#DCE3ED] bg-white shadow-md">
+      <div className="flex flex-col overflow-hidden rounded-[14px] border border-[#E9DAC8] bg-[#FFFAF3] shadow-md">
         <button
           type="button"
           onClick={onZoomIn}
           aria-label={t(language, 'zoomIn')}
           title={t(language, 'zoomIn')}
-          className={`flex ${sizeCls} items-center justify-center border-b border-[#DCE3ED] text-[#081733] hover:bg-[#F8FAFC] hover:text-[#0045EE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0045EE]`}
+          className={`flex ${sizeCls} items-center justify-center border-b border-[#E9DAC8] text-[#41091B] hover:bg-[#FCE1D6]/60 hover:text-[#B83208] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#B83208]`}
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -79,7 +79,7 @@ export function MapControls({
           onClick={onZoomOut}
           aria-label={t(language, 'zoomOut')}
           title={t(language, 'zoomOut')}
-          className={`flex ${sizeCls} items-center justify-center text-[#081733] hover:bg-[#F8FAFC] hover:text-[#0045EE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0045EE]`}
+          className={`flex ${sizeCls} items-center justify-center text-[#41091B] hover:bg-[#FCE1D6]/60 hover:text-[#B83208] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#B83208]`}
         >
           <Minus className="h-4 w-4" aria-hidden="true" />
         </button>

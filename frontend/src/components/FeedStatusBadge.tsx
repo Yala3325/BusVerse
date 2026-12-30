@@ -32,8 +32,8 @@ const STATE_STYLES: Record<FeedConnectionState, { pill: string; dot: string }> =
     dot: 'bg-red-500',
   },
   loading: {
-    pill: 'border-blue-200 dark:border-cyan-500/40 bg-[#EAF3FF] dark:bg-cyan-500/15 text-[#0045EE] dark:text-[#60A5FA]',
-    dot: 'bg-[#0045EE]',
+    pill: 'border-[#E9DAC8] dark:border-amber-500/40 bg-[#FCE1D6] dark:bg-amber-500/15 text-[#B83208] dark:text-[#F4A261]',
+    dot: 'bg-[#B83208]',
   },
 };
 
@@ -142,7 +142,7 @@ export function FeedStatusBadge({
           <div className="flex items-center justify-between gap-2 border-b border-bv-border pb-2">
             <span className="font-bold text-bv-text">{sourceLabel}</span>
             {typeof feedStatus?.cacheTtlSeconds === 'number' && (
-              <span className="rounded bg-[#EAF3FF] dark:bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#0045EE] dark:text-[#60A5FA]">
+              <span className="rounded bg-[#FCE1D6] dark:bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#B83208] dark:text-[#F4A261]">
                 TTL {feedStatus.cacheTtlSeconds}s
               </span>
             )}
@@ -203,7 +203,7 @@ export function FeedStatusBadge({
                 onRetry();
                 setOpen(false);
               }}
-              className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0045EE] text-xs font-semibold text-white hover:bg-[#0039CC]"
+              className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[#B83208] text-xs font-semibold text-white hover:bg-[#962706]"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t(language, 'reconnectNowLabel')}</span>

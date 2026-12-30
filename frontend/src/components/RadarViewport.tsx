@@ -65,8 +65,8 @@ function createSelectedBusMarkerElement(
   halo.style.position = 'absolute';
   halo.style.inset = '4px';
   halo.style.borderRadius = '9999px';
-  halo.style.background = 'rgba(0, 220, 200, 0.18)';
-  halo.style.border = '1.5px solid #00DCC8';
+  halo.style.background = 'rgba(255, 100, 60, 0.2)';
+  halo.style.border = '1.5px solid #C44317';
   wrap.appendChild(halo);
 
   const rotator = document.createElement('div');
@@ -84,15 +84,15 @@ function createSelectedBusMarkerElement(
   pill.style.left = 'calc(100% - 14px)';
   pill.style.top = '50%';
   pill.style.transform = 'translateY(-50%)';
-  pill.style.background = '#FFFFFF';
-  pill.style.color = '#102442';
-  pill.style.border = '1px solid #DCE5F0';
+  pill.style.background = '#FFFAF3';
+  pill.style.color = '#41091B';
+  pill.style.border = '1px solid #E9DAC8';
   pill.style.borderRadius = '8px';
   pill.style.padding = '3px 8px';
   pill.style.fontSize = '12px';
   pill.style.fontWeight = '700';
   pill.style.whiteSpace = 'nowrap';
-  pill.style.boxShadow = '0 2px 8px rgba(6, 29, 52, 0.18)';
+  pill.style.boxShadow = '0 2px 8px rgba(65, 9, 27, 0.18)';
   pill.textContent = fullLabel;
   wrap.appendChild(pill);
 
@@ -244,14 +244,14 @@ function applyReferenceLightMapColors(map: maplibregl.Map): void {
     for (const layer of layers) {
       const id = layer.id;
       if (id === 'background' && layer.type === 'background') {
-        map.setPaintProperty(id, 'background-color', '#F5F6EE');
+        map.setPaintProperty(id, 'background-color', '#F5EEDC');
       } else if (id.startsWith('water') && layer.type === 'fill') {
-        map.setPaintProperty(id, 'fill-color', '#A7DCE7');
+        map.setPaintProperty(id, 'fill-color', '#A8DBE8');
       } else if (
         (id.includes('park') || id.includes('wood') || id.includes('grass') || id.includes('farmland')) &&
         layer.type === 'fill'
       ) {
-        map.setPaintProperty(id, 'fill-color', '#DDEFCB');
+        map.setPaintProperty(id, 'fill-color', '#DCE8C8');
       }
     }
   } catch {
@@ -288,7 +288,7 @@ function attachBusLayers(
     });
   }
 
-  // Completed portion (soft sky blue dashed)
+  // Completed portion (soft warm peach dashed)
   if (!map.getLayer('route-overlay-completed')) {
     map.addLayer({
       id: 'route-overlay-completed',
@@ -297,7 +297,7 @@ function attachBusLayers(
       filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'segment'], 'completed']],
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
-        'line-color': '#93C5FD',
+        'line-color': '#E07A57',
         'line-width': 5,
         'line-opacity': 0.92,
         'line-dasharray': [2, 1.5],
@@ -305,7 +305,7 @@ function attachBusLayers(
     });
   }
 
-  // Upcoming / active verified route line (Royal Blue #075BFF)
+  // Upcoming / active verified route line (Terracotta #C44317)
   if (!map.getLayer('route-overlay-line')) {
     map.addLayer({
       id: 'route-overlay-line',
@@ -314,7 +314,7 @@ function attachBusLayers(
       filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'segment'], 'completed']],
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
-        'line-color': '#075BFF',
+        'line-color': '#C44317',
         'line-width': 7,
         'line-opacity': 0.96,
       },
@@ -350,7 +350,7 @@ function attachBusLayers(
         'circle-radius': 4.8,
         'circle-color': '#FFFFFF',
         'circle-stroke-width': 2.4,
-        'circle-stroke-color': '#0045EE',
+        'circle-stroke-color': '#C44317',
       },
     });
   }
@@ -372,8 +372,8 @@ function attachBusLayers(
         'text-optional': true,
       },
       paint: {
-        'text-color': '#081733',
-        'text-halo-color': '#FFFFFF',
+        'text-color': '#41091B',
+        'text-halo-color': '#FFF9F0',
         'text-halo-width': 2,
       },
     });
@@ -398,10 +398,10 @@ function attachBusLayers(
       source: BUS_SOURCE_ID,
       filter: ['has', 'point_count'],
       paint: {
-        'circle-color': ['step', ['get', 'point_count'], '#0045EE', 100, '#081733'],
+        'circle-color': ['step', ['get', 'point_count'], '#B83208', 100, '#41091B'],
         'circle-radius': ['step', ['get', 'point_count'], 15, 50, 19, 250, 24],
         'circle-stroke-width': 2,
-        'circle-stroke-color': '#FFFFFF',
+        'circle-stroke-color': '#FFF9F0',
       },
     });
   }
@@ -423,7 +423,7 @@ function attachBusLayers(
     });
   }
 
-  // Transparent cyan halo around selected bus
+  // Warm orange halo around selected bus
   if (!map.getLayer('bus-selected-halo')) {
     map.addLayer({
       id: 'bus-selected-halo',
@@ -432,9 +432,9 @@ function attachBusLayers(
       filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'isSelected'], true]],
       paint: {
         'circle-radius': 24,
-        'circle-color': 'rgba(0, 198, 215, 0.25)',
+        'circle-color': 'rgba(255, 100, 60, 0.2)',
         'circle-stroke-width': 2.2,
-        'circle-stroke-color': '#00C6D7',
+        'circle-stroke-color': '#C44317',
       },
     });
   }
@@ -757,9 +757,14 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         map.resize();
       });
       resizeObserver.observe(container);
+      const handleOrientationResize = () => {
+        window.setTimeout(() => map.resize(), 120);
+      };
+      window.addEventListener('orientationchange', handleOrientationResize);
 
       return () => {
         resizeObserver.disconnect();
+        window.removeEventListener('orientationchange', handleOrientationResize);
         userMarkerRef.current?.remove();
         userMarkerRef.current = null;
         selectedMarkerRef.current?.remove();
@@ -1078,10 +1083,10 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
           ch > 0 && ch < 320
             ? { top: 20, right: 24, bottom: 20, left: 24 }
             : {
-                top: Math.max(16, Math.min(56, ch > 0 ? Math.floor(ch * 0.14) : 56)),
-                right: Math.max(16, Math.min(72, cw > 0 ? Math.floor(cw * 0.14) : 72)),
-                bottom: Math.max(20, Math.min(160, ch > 0 ? Math.floor(ch * 0.25) : 160)),
-                left: Math.max(16, Math.min(56, cw > 0 ? Math.floor(cw * 0.14) : 56)),
+                top: Math.max(24, Math.min(64, ch > 0 ? Math.floor(ch * 0.14) : 56)),
+                right: Math.max(84, Math.min(112, cw > 0 ? Math.floor(cw * 0.22) : 96)),
+                bottom: Math.max(24, Math.min(170, ch > 0 ? Math.floor(ch * 0.26) : 160)),
+                left: Math.max(20, Math.min(56, cw > 0 ? Math.floor(cw * 0.14) : 56)),
               };
         map.fitBounds(bounds, {
           padding,
@@ -1096,7 +1101,10 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       const target = vehicles.find((bus) => bus.vehicleId === selectedVehicleId);
       if (!target || target.latitude === null || target.longitude === null) return;
       cameraBusyUntilRef.current = performance.now() + 550;
-      const pad = bottomPaddingRef.current > 0 ? { bottom: bottomPaddingRef.current } : undefined;
+      const pad =
+        bottomPaddingRef.current > 0
+          ? { top: 0, right: 0, bottom: bottomPaddingRef.current, left: 0 }
+          : undefined;
       mapRef.current?.easeTo({
         center: [target.longitude, target.latitude],
         zoom: Math.max(mapRef.current.getZoom(), 14),
@@ -1209,7 +1217,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         )}
 
         {statusMessage && !mapError && !feedErrorMessage && (
-          <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-xs rounded-lg border border-bv-border bg-bv-surface px-3 py-2 text-xs font-medium text-[#0045EE] dark:text-[#60A5FA] shadow-sm">
+          <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-xs rounded-lg border border-bv-border bg-bv-surface px-3 py-2 text-xs font-medium text-[#B83208] dark:text-[#F4A261] shadow-sm">
             {statusMessage}
           </div>
         )}
@@ -1223,7 +1231,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
             <button
               type="button"
               onClick={onClearFilters}
-              className="shrink-0 rounded-md bg-[#0045EE] px-2.5 py-1.5 font-semibold text-white hover:bg-[#0039CC]"
+              className="shrink-0 rounded-md bg-[#B83208] px-2.5 py-1.5 font-semibold text-white hover:bg-[#962706]"
             >
               {t(language, 'clearFilters')}
             </button>
@@ -1231,8 +1239,8 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         )}
 
         {routeOverlay && (
-          <div className="absolute left-4 top-4 z-20 hidden lg:flex items-center gap-2 rounded-lg border border-[#0045EE]/35 bg-bv-surface px-3 py-1.5 text-xs shadow-sm">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#0045EE]" aria-hidden="true" />
+          <div className="absolute left-4 top-4 z-20 hidden lg:flex items-center gap-2 rounded-lg border border-[#B83208]/35 bg-bv-surface px-3 py-1.5 text-xs shadow-sm">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#B83208]" aria-hidden="true" />
             <span className="max-w-[260px] truncate font-semibold text-bv-text">
               {(() => {
                 const routeName =
@@ -1262,7 +1270,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
             aria-label={t(language, 'attributionButton')}
             className="inline-flex h-7 items-center gap-1.5 rounded-md border border-bv-border bg-bv-surface px-2.5 text-[11px] font-medium text-bv-muted shadow-sm hover:text-bv-text"
           >
-            <Info className="h-3 w-3 text-[#0045EE] dark:text-[#60A5FA]" aria-hidden="true" />
+            <Info className="h-3 w-3 text-[#B83208] dark:text-[#F4A261]" aria-hidden="true" />
             <span>{t(language, 'attributionShort')}</span>
           </button>
           <span className="inline-flex h-7 items-center rounded-md border border-bv-border bg-bv-surface px-2 text-[11px] font-medium text-bv-muted shadow-sm">

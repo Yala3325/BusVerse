@@ -53,7 +53,7 @@ export function MobileRecentSearchesPage({
           <button
             type="button"
             onClick={onClearAll}
-            className="inline-flex min-h-[40px] items-center gap-1 rounded-[12px] border border-bv-border px-2.5 text-xs font-semibold text-[#DC2626]"
+            className="inline-flex min-h-[40px] items-center gap-1 rounded-[12px] border border-bv-border bg-[#FFF9F0] px-2.5 text-xs font-semibold text-[#DC2626]"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{language === 'te' ? 'అన్నీ తొలగించు' : 'Clear all'}</span>
@@ -77,7 +77,7 @@ export function MobileRecentSearchesPage({
             {recentJourneys.map((item, idx) => (
               <li
                 key={`${item.fromQuery}-${item.toQuery}-${idx}`}
-                className="flex min-h-[60px] items-center justify-between gap-2 rounded-[16px] border border-bv-border bg-bv-surface p-2.5 pl-3.5 shadow-sm hover:border-[#0045EE]"
+                className="flex min-h-[60px] items-center justify-between gap-2 rounded-[16px] border border-bv-border bg-bv-surface p-2.5 pl-3.5 shadow-sm hover:border-[#B83208]"
               >
                 <button
                   type="button"
@@ -97,7 +97,7 @@ export function MobileRecentSearchesPage({
                       })}
                     </p>
                   </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-[#0045EE]" aria-hidden="true" />
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#B83208]" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -173,7 +173,7 @@ export function MobileSettingsPage({
       <div className="mx-auto max-w-lg px-4 pt-4 space-y-3">
         <div className="rounded-[16px] border border-bv-border bg-bv-surface p-4 shadow-sm flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <Languages className="h-5 w-5 shrink-0 text-[#0045EE]" aria-hidden="true" />
+            <Languages className="h-5 w-5 shrink-0 text-[#B83208]" aria-hidden="true" />
             <div className="min-w-0">
               <p className="text-sm font-bold text-bv-text">
                 {language === 'te' ? 'భాష' : 'Language'}
@@ -184,7 +184,7 @@ export function MobileSettingsPage({
           <button
             type="button"
             onClick={onToggleLanguage}
-            className="min-h-[44px] rounded-[12px] bg-[#0045EE] px-3.5 text-xs font-bold text-white"
+            className="min-h-[44px] rounded-[12px] bg-[#B83208] px-3.5 text-xs font-bold text-white hover:bg-[#962706]"
           >
             {language === 'en' ? 'Switch to తెలుగు' : 'Switch to English'}
           </button>
@@ -193,16 +193,16 @@ export function MobileSettingsPage({
         <div className="rounded-[16px] border border-bv-border bg-bv-surface p-4 shadow-sm flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {theme === 'dark' ? (
-              <Moon className="h-5 w-5 shrink-0 text-[#00DCC8]" aria-hidden="true" />
+              <Moon className="h-5 w-5 shrink-0 text-[#F4A261]" aria-hidden="true" />
             ) : (
-              <Sun className="h-5 w-5 shrink-0 text-[#F97316]" aria-hidden="true" />
+              <Sun className="h-5 w-5 shrink-0 text-[#B83208]" aria-hidden="true" />
             )}
             <div className="min-w-0">
               <p className="text-sm font-bold text-bv-text">
                 {language === 'te' ? 'థీమ్' : 'Appearance'}
               </p>
               <p className="text-xs text-bv-muted">
-                {theme === 'dark' ? 'Dark mode' : 'Light mode (default)'}
+                {theme === 'dark' ? 'Dark mode' : 'Warm Cream (default)'}
               </p>
             </div>
           </div>
@@ -211,14 +211,14 @@ export function MobileSettingsPage({
             onClick={onToggleTheme}
             className="min-h-[44px] rounded-[12px] border border-bv-border bg-bv-bg px-3.5 text-xs font-bold text-bv-text"
           >
-            {theme === 'dark' ? 'Use Light' : 'Use Dark'}
+            {theme === 'dark' ? 'Use Cream' : 'Use Dark'}
           </button>
         </div>
 
         <div className="rounded-[16px] border border-bv-border bg-bv-surface p-4 shadow-sm space-y-2.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <Compass className="h-5 w-5 shrink-0 text-[#0045EE]" aria-hidden="true" />
+              <Compass className="h-5 w-5 shrink-0 text-[#B83208]" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="text-sm font-bold text-bv-text">
                   {language === 'te' ? 'లొకేషన్ ప్రాధాన్యత' : 'Location Access'}
@@ -233,7 +233,7 @@ export function MobileSettingsPage({
             <button
               type="button"
               onClick={checkLocationPermission}
-              className="min-h-[44px] shrink-0 rounded-[12px] border border-[#0045EE] bg-white px-3 text-xs font-bold text-[#0045EE]"
+              className="min-h-[44px] shrink-0 rounded-[12px] border border-[#B83208] bg-[#FFF9F0] px-3 text-xs font-bold text-[#B83208]"
             >
               {language === 'te' ? 'తనిఖీ చేయండి' : 'Check GPS'}
             </button>
@@ -309,7 +309,7 @@ export function MobileAboutPage({ language, onBack, onOpenAttribution }: MobileA
           <div className="inline-block rounded-xl border border-bv-border bg-bv-bg px-3.5 py-2.5">
             <BrandLogo language={language} />
           </div>
-          <p className="font-telugu text-sm font-bold text-[#0045EE]">
+          <p className="font-telugu text-sm font-bold text-[#B83208]">
             సంచారి యాత్ర · మీ ప్రయాణానికి మా తోడు
           </p>
           <p className="text-[15px] leading-relaxed text-bv-text">
@@ -317,7 +317,7 @@ export function MobileAboutPage({ language, onBack, onOpenAttribution }: MobileA
               ? 'సంచారి యాత్ర (మీ ప్రయాణానికి మా తోడు) అనేది ఆంధ్రప్రదేశ్ అంతటా ఉన్న APSRTC బస్సుల అసలు GPS స్థానాలు, రూట్ సమయాలు మరియు వర్గం ఫోటోలను చూపించే స్వతంత్ర ప్రయాణ సహాయక వేదిక.'
               : 'Sanchari Yatra (“Your Travel Companion”) is an independent APSRTC bus tracking and journey planning platform for Andhra Pradesh providing real-time GPS tracking, verified GTFS timetables, and genuine service-category details.'}
           </p>
-          <p className="rounded-[12px] border border-[#DCE3ED] bg-[#EAF3FF]/60 p-3 text-xs leading-relaxed text-[#253858] dark:border-white/10 dark:bg-white/5 dark:text-slate-300">
+          <p className="rounded-[12px] border border-[#E9DAC8] bg-[#FCE1D6]/45 p-3 text-xs leading-relaxed text-[#360B19] dark:border-white/10 dark:bg-white/5 dark:text-[#FFF9F0]">
             {language === 'te'
               ? 'గమనిక: సంచారి యాత్ర ఒక స్వతంత్ర వేదిక మాత్రమే; ఇది అధికారిక APSRTC లేదా ప్రభుత్వ అప్లికేషన్ కాదు. ప్రతి లైవ్ బస్సు స్థానానికి Reclaim.city (ODbL v1.0) ద్వారా అందిన నిజమైన GPS డేటా ఆధారం.'
               : 'Disclosure: Sanchari Yatra is an independent passenger platform and is NOT an official APSRTC or government application. Every live bus marker reflects verified GPS telemetry via Reclaim.city (ODbL v1.0).'}
@@ -325,7 +325,7 @@ export function MobileAboutPage({ language, onBack, onOpenAttribution }: MobileA
           <button
             type="button"
             onClick={onOpenAttribution}
-            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#0045EE] text-sm font-bold text-white hover:bg-[#0039CC]"
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#B83208] text-sm font-bold text-white hover:bg-[#962706]"
           >
             <Info className="h-4 w-4" aria-hidden="true" />
             <span>{t(language, 'attributionButton')}</span>

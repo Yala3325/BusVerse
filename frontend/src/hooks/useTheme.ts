@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ThemeMode } from '@/types/transit';
 
-const STORAGE_KEY = 'busverse_theme_v3';
+const STORAGE_KEY = 'sanchari_yatra_theme_v1';
 
 /**
- * Manages Light/Dark theme state (defaulting to clean Light Journey Finder theme)
+ * Manages Light/Dark theme state (defaulting strictly to Warm Cream & Terracotta light theme)
  * synced with <html>.dark class and mobile PWA theme-color.
  */
 export function useTheme(): [ThemeMode, () => void] {
@@ -22,7 +22,7 @@ export function useTheme(): [ThemeMode, () => void] {
     root.classList.toggle('dark', theme === 'dark');
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'dark' ? '#071827' : '#FFFFFF');
+      metaTheme.setAttribute('content', theme === 'dark' ? '#2A0C16' : '#FFF9F0');
     }
     try {
       window.localStorage.setItem(STORAGE_KEY, theme);

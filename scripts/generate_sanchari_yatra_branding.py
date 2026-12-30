@@ -1,4 +1,4 @@
-"""Generate crisp Sanchari Yatra branding PNG/ICO/WebP assets.
+"""Generate Sanchari Yatra (Warm Cream & Terracotta) branding PNG/ICO/WebP assets.
 
 Outputs inside frontend/public/:
 - favicon.ico (16x16, 32x32, 48x48)
@@ -6,7 +6,7 @@ Outputs inside frontend/public/:
 - icon-192x192.png (192x192)
 - icon-512x512.png (512x512)
 - og-image.png (1200x630)
-- images/hero/andhra-landscape.webp (1200x420 countryside hero scene)
+- images/hero/andhra-landscape.webp (1200x440 daylight countryside scene)
 """
 
 from __future__ import annotations
@@ -23,19 +23,22 @@ except ImportError:
     from PIL import Image, ImageDraw, ImageFont
 
 PUBLIC_DIR = Path(__file__).resolve().parent.parent / "frontend" / "public"
-PRIMARY_BLUE = (0, 69, 238, 255)
-DARK_NAVY = (8, 23, 51, 255)
-CLEAR_GLASS = (124, 196, 255, 255)
-TURQUOISE = (0, 214, 178, 255)
+LOGO_NAVY = (6, 38, 84, 255)
+LOGO_ORANGE = (183, 53, 11, 255)
+LOGO_GREEN = (22, 133, 59, 255)
+MAROON = (65, 9, 27, 255)
+CLEAR_GLASS = (220, 233, 249, 255)
 WHITE = (255, 255, 255, 255)
-LIGHT_BLUE = (234, 243, 255, 255)
-BG_LIGHT = (248, 250, 252, 255)
+CREAM_BG = (255, 249, 240, 255)
+CREAM_CARD = (255, 250, 243, 255)
+PEACH_TINT = (252, 225, 214, 255)
+BORDER_WARM = (233, 218, 200, 255)
 
 
 def draw_pin_icon(size: int, with_backdrop: bool = False) -> Image.Image:
     ss = 4
     s = size * ss
-    bg = BG_LIGHT if with_backdrop else (0, 0, 0, 0)
+    bg = CREAM_BG if with_backdrop else (0, 0, 0, 0)
     img = Image.new("RGBA", (s, s), bg)
     draw = ImageDraw.Draw(img)
 
@@ -46,7 +49,7 @@ def draw_pin_icon(size: int, with_backdrop: bool = False) -> Image.Image:
 
     draw.ellipse(
         [cx - circle_r, circle_cy - circle_r, cx + circle_r, circle_cy + circle_r],
-        fill=PRIMARY_BLUE,
+        fill=LOGO_NAVY,
     )
     tip_y = s - pad
     draw.polygon(
@@ -55,7 +58,7 @@ def draw_pin_icon(size: int, with_backdrop: bool = False) -> Image.Image:
             (cx + int(circle_r * 0.88), circle_cy + int(circle_r * 0.42)),
             (cx, tip_y),
         ],
-        fill=PRIMARY_BLUE,
+        fill=LOGO_NAVY,
     )
 
     bw = int(circle_r * 1.08)
@@ -85,48 +88,47 @@ def draw_pin_icon(size: int, with_backdrop: bool = False) -> Image.Image:
         [bx0 + ws_pad, by0 + int(bh * 0.13), bx1 - ws_pad, by0 + int(bh * 0.49)],
         radius=max(3, bw // 11),
         fill=CLEAR_GLASS,
-        outline=DARK_NAVY,
+        outline=LOGO_NAVY,
         width=max(2, int(s * 0.012)),
     )
 
     hl_r = max(3, int(bw * 0.09))
     hl_y = by0 + int(bh * 0.72)
-    draw.ellipse([bx0 + int(bw * 0.22) - hl_r, hl_y - hl_r, bx0 + int(bw * 0.22) + hl_r, hl_y + hl_r], fill=PRIMARY_BLUE)
-    draw.ellipse([bx1 - int(bw * 0.22) - hl_r, hl_y - hl_r, bx1 - int(bw * 0.22) + hl_r, hl_y + hl_r], fill=PRIMARY_BLUE)
+    draw.ellipse([bx0 + int(bw * 0.22) - hl_r, hl_y - hl_r, bx0 + int(bw * 0.22) + hl_r, hl_y + hl_r], fill=LOGO_ORANGE)
+    draw.ellipse([bx1 - int(bw * 0.22) - hl_r, hl_y - hl_r, bx1 - int(bw * 0.22) + hl_r, hl_y + hl_r], fill=LOGO_ORANGE)
 
     ww = max(4, int(bw * 0.18))
     wh = max(4, int(bh * 0.13))
     draw.rounded_rectangle([bx0 + int(bw * 0.12), by1 - 2, bx0 + int(bw * 0.12) + ww, by1 + wh], radius=ww // 3, fill=WHITE)
     draw.rounded_rectangle([bx1 - int(bw * 0.12) - ww, by1 - 2, bx1 - int(bw * 0.12), by1 + wh], radius=ww // 3, fill=WHITE)
 
-    # Turquoise curved route path + circular destination dot
     arc_pts = []
     for i in range(18):
         t_val = i / 17.0
-        px = int(cx - circle_r * 0.42 + circle_r * 0.88 * t_val)
-        py = int(by1 + int(s * 0.075) + math.sin(t_val * math.pi) * int(s * 0.032) - t_val * int(s * 0.025))
+        px = int(cx - circle_r * 0.44 + circle_r * 0.90 * t_val)
+        py = int(by1 + int(s * 0.075) + math.sin(t_val * math.pi) * int(s * 0.036) - t_val * int(s * 0.025))
         arc_pts.append((px, py))
-    draw.line(arc_pts, fill=TURQUOISE, width=max(3, int(s * 0.032)), joint="curve")
+    draw.line(arc_pts, fill=LOGO_GREEN, width=max(3, int(s * 0.036)), joint="curve")
     dx, dy = arc_pts[-1]
-    dr = max(4, int(s * 0.048))
-    draw.ellipse([dx - dr, dy - dr, dx + dr, dy + dr], fill=TURQUOISE, outline=WHITE, width=max(2, int(s * 0.015)))
+    dr = max(4, int(s * 0.045))
+    draw.ellipse([dx - dr, dy - dr, dx + dr, dy + dr], fill=LOGO_GREEN, outline=WHITE, width=max(2, int(s * 0.015)))
 
     return img.resize((size, size), Image.Resampling.LANCZOS)
 
 
 def create_og_image() -> Image.Image:
     w, h = 1200, 630
-    img = Image.new("RGBA", (w, h), BG_LIGHT)
+    img = Image.new("RGBA", (w, h), CREAM_BG)
     draw = ImageDraw.Draw(img)
 
-    draw.rectangle([0, 0, w, 14], fill=PRIMARY_BLUE)
-    draw.rounded_rectangle([64, 72, w - 64, h - 72], radius=32, fill=WHITE, outline=(220, 227, 237, 255), width=3)
+    draw.rectangle([0, 0, w, 14], fill=LOGO_ORANGE)
+    draw.rounded_rectangle([64, 72, w - 64, h - 72], radius=32, fill=CREAM_CARD, outline=BORDER_WARM, width=3)
 
     pin = draw_pin_icon(220, with_backdrop=False)
     img.paste(pin, (120, 200), pin)
 
     try:
-        font_lg = ImageFont.truetype("arialbd.ttf", 76)
+        font_lg = ImageFont.truetype("georgiab.ttf", 74)
         font_md = ImageFont.truetype("arial.ttf", 34)
         font_sm = ImageFont.truetype("arialbd.ttf", 26)
     except Exception:
@@ -134,64 +136,64 @@ def create_og_image() -> Image.Image:
         font_md = ImageFont.load_default()
         font_sm = ImageFont.load_default()
 
-    draw.text((370, 205), "Sanchari ", font=font_lg, fill=DARK_NAVY)
+    draw.text((370, 205), "Sanchari ", font=font_lg, fill=LOGO_NAVY)
     s_box = draw.textbbox((370, 205), "Sanchari ", font=font_lg)
-    draw.text((s_box[2], 205), "Yatra", font=font_lg, fill=PRIMARY_BLUE)
+    draw.text((s_box[2], 205), "Yatra", font=font_lg, fill=LOGO_ORANGE)
 
-    draw.text((372, 310), "APSRTC Live Bus Tracking & Journey Finder", font=font_md, fill=(37, 56, 88, 255))
-    draw.rounded_rectangle([372, 382, 815, 442], radius=16, fill=LIGHT_BLUE)
-    draw.text((398, 398), "Your Travel Companion · Andhra Pradesh", font=font_sm, fill=PRIMARY_BLUE)
+    draw.text((372, 310), "APSRTC Live Bus Tracking & Journey Finder", font=font_md, fill=MAROON)
+    draw.rounded_rectangle([372, 382, 815, 442], radius=16, fill=PEACH_TINT)
+    draw.text((398, 398), "Your Travel Companion · Andhra Pradesh", font=font_sm, fill=LOGO_ORANGE)
 
     return img.convert("RGB")
 
 
 def create_andhra_hero_webp() -> Image.Image:
-    w, h = 1200, 420
-    img = Image.new("RGBA", (w, h), (214, 235, 255, 255))
+    w, h = 1200, 440
+    img = Image.new("RGBA", (w, h), (252, 233, 210, 255))
     draw = ImageDraw.Draw(img)
 
-    # Sky vertical gradient
+    # Warm sunlit Andhra sky fading into light cream
     for y in range(h):
         frac = y / h
-        r = int(203 + (248 - 203) * frac)
-        g = int(229 + (250 - 229) * frac)
-        b = int(255 + (252 - 255) * frac)
+        r = int(252 + (255 - 252) * frac)
+        g = int(234 + (249 - 234) * frac)
+        b = int(208 + (240 - 208) * frac)
         draw.line([(0, y), (w, y)], fill=(r, g, b, 255))
 
-    # Distant Eastern Ghats hills
-    hill1 = [(0, 285), (140, 210), (310, 245), (520, 195), (760, 230), (980, 185), (1200, 240), (1200, 420), (0, 420)]
-    draw.polygon(hill1, fill=(191, 227, 192, 255))
-    hill2 = [(0, 315), (210, 255), (460, 290), (740, 248), (1030, 280), (1200, 260), (1200, 420), (0, 420)]
-    draw.polygon(hill2, fill=(221, 239, 203, 255))
+    # Distant green-tinted Eastern Ghats hills
+    hill1 = [(0, 295), (140, 225), (320, 260), (540, 208), (780, 240), (990, 195), (1200, 245), (1200, 440), (0, 440)]
+    draw.polygon(hill1, fill=(199, 223, 184, 255))
+    hill2 = [(0, 325), (220, 265), (470, 298), (750, 258), (1040, 288), (1200, 268), (1200, 440), (0, 440)]
+    draw.polygon(hill2, fill=(220, 232, 200, 255))
 
-    # Agricultural green plains
-    draw.rectangle([0, 305, w, h], fill=(197, 230, 166, 255))
-    draw.polygon([(0, 340), (380, 318), (820, 345), (1200, 322), (1200, h), (0, h)], fill=(154, 222, 162, 255))
+    # Agricultural green paddy fields
+    draw.rectangle([0, 315, w, h], fill=(196, 222, 160, 255))
+    draw.polygon([(0, 355), (390, 330), (840, 358), (1200, 335), (1200, h), (0, h)], fill=(176, 210, 144, 255))
 
-    # Curved highway
-    draw.polygon([(0, 392), (480, 348), (1200, 310), (1200, 365), (520, 392), (0, 420)], fill=(71, 85, 105, 255))
+    # Countryside highway
+    draw.polygon([(0, 405), (480, 362), (1200, 320), (1200, 378), (520, 405), (0, 440)], fill=(87, 78, 74, 255))
     for i in range(18):
         x0 = i * 72
-        y0 = int(404 - x0 * 0.058)
-        draw.line([(x0, y0), (x0 + 36, y0 - 2)], fill=WHITE, width=4)
+        y0 = int(418 - x0 * 0.058)
+        draw.line([(x0, y0), (x0 + 36, y0 - 2)], fill=CREAM_BG, width=4)
 
-    # Coconut palms on far right (leaving upper-left sky clear for heading)
-    draw.line([(1060, 325), (1070, 195)], fill=(120, 53, 15, 255), width=9)
+    # Coconut palms on right leaving upper-left open for maroon serif headline
+    draw.line([(1060, 335), (1070, 195)], fill=(120, 53, 15, 255), width=9)
     for ang in (-2.5, -1.6, -0.7, 0.2):
         fx = int(1070 + math.cos(ang) * 58)
         fy = int(195 + math.sin(ang) * 34)
-        draw.line([(1070, 195), (fx, fy)], fill=(22, 163, 74, 255), width=7)
+        draw.line([(1070, 195), (fx, fy)], fill=LOGO_GREEN, width=7)
 
-    # Green and white APSRTC Palle Velugu bus
-    bx, by = 770, 275
-    draw.rounded_rectangle([bx, by, bx + 150, by + 56], radius=10, fill=WHITE, outline=(21, 128, 61, 255), width=3)
-    draw.rounded_rectangle([bx, by + 26, bx + 150, by + 54], radius=6, fill=(22, 163, 74, 255))
-    draw.rectangle([bx + 4, by + 30, bx + 146, by + 36], fill=(250, 204, 21, 255))
+    # Green and yellow APSRTC Palle Velugu bus travelling on road
+    bx, by = 760, 282
+    draw.rounded_rectangle([bx, by, bx + 165, by + 62], radius=10, fill=WHITE, outline=(21, 128, 61, 255), width=3)
+    draw.rounded_rectangle([bx, by + 29, bx + 165, by + 59], radius=6, fill=LOGO_GREEN)
+    draw.rectangle([bx + 4, by + 33, bx + 161, by + 40], fill=(250, 204, 21, 255))
     for idx in range(4):
-        wx = bx + 12 + idx * 33
-        draw.rounded_rectangle([wx, by + 6, wx + 25, by + 22], radius=4, fill=DARK_NAVY)
-    draw.ellipse([bx + 24, by + 46, bx + 44, by + 66], fill=DARK_NAVY, outline=WHITE, width=3)
-    draw.ellipse([bx + 106, by + 46, bx + 126, by + 66], fill=DARK_NAVY, outline=WHITE, width=3)
+        wx = bx + 13 + idx * 36
+        draw.rounded_rectangle([wx, by + 7, wx + 27, by + 24], radius=4, fill=LOGO_NAVY)
+    draw.ellipse([bx + 26, by + 51, bx + 48, by + 73], fill=MAROON, outline=WHITE, width=3)
+    draw.ellipse([bx + 116, by + 51, bx + 138, by + 73], fill=MAROON, outline=WHITE, width=3)
 
     return img.convert("RGB")
 
@@ -220,7 +222,7 @@ def main() -> None:
 
     create_og_image().save(PUBLIC_DIR / "og-image.png", format="PNG")
     create_andhra_hero_webp().save(hero_dir / "andhra-landscape.webp", format="WEBP", quality=90)
-    print(f"Generated Sanchari Yatra branding & hero assets inside {PUBLIC_DIR}")
+    print(f"Generated Sanchari Yatra cream/terracotta branding inside {PUBLIC_DIR}")
 
 
 if __name__ == "__main__":

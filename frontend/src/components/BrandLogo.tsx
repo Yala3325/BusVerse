@@ -6,9 +6,8 @@ interface SanchariPinIconProps {
 
 /**
  * Sanchari Yatra geometric logo mark:
- * Royal blue (#0045EE) location pin enclosing a crisp white front-facing bus
- * with clear blue windshield, twin headlights, side mirrors, wheels, and a
- * turquoise (#00D6B2) curved route line ending at a circular destination point.
+ * Deep navy (#062654) location pin enclosing a crisp white front-facing bus
+ * and a green (#16853B) curved journey line (transparent background).
  */
 export function SanchariPinIcon({ size = 40 }: SanchariPinIconProps) {
   return (
@@ -20,10 +19,10 @@ export function SanchariPinIcon({ size = 40 }: SanchariPinIconProps) {
       aria-hidden="true"
       className="shrink-0"
     >
-      {/* Royal Blue Location Pin */}
+      {/* Navy Blue Location Pin */}
       <path
         d="M64 8C38.6 8 18 28.4 18 53.6C18 82.8 53.2 114.2 61.1 120.8C62.8 122.2 65.2 122.2 66.9 120.8C74.8 114.2 110 82.8 110 53.6C110 28.4 89.4 8 64 8Z"
-        fill="#0045EE"
+        fill="#062654"
       />
 
       {/* Side Mirrors */}
@@ -33,42 +32,42 @@ export function SanchariPinIcon({ size = 40 }: SanchariPinIconProps) {
       {/* Front-Facing White Bus Body */}
       <rect x="40" y="26" width="48" height="45" rx="11" fill="#FFFFFF" />
 
-      {/* Clear Blue Windshield */}
+      {/* Windshield & Cabin Glass */}
       <rect
         x="45.5"
         y="31.5"
         width="37"
         height="17.5"
         rx="4.5"
-        fill="#7CC4FF"
-        stroke="#081733"
+        fill="#DCE9F9"
+        stroke="#062654"
         strokeWidth="1.6"
       />
       <path
         d="M50 35.5H77"
         stroke="#FFFFFF"
-        strokeOpacity="0.7"
+        strokeOpacity="0.8"
         strokeWidth="2.2"
         strokeLinecap="round"
       />
 
-      {/* Twin Headlights & Grille */}
-      <circle cx="50" cy="59" r="4" fill="#0045EE" />
-      <circle cx="78" cy="59" r="4" fill="#0045EE" />
-      <rect x="57" y="57.5" width="14" height="3.2" rx="1.6" fill="#64748B" fillOpacity="0.55" />
+      {/* Headlights & Grille */}
+      <circle cx="50" cy="59" r="4" fill="#B7350B" />
+      <circle cx="78" cy="59" r="4" fill="#B7350B" />
+      <rect x="57" y="57.5" width="14" height="3.2" rx="1.6" fill="#062654" fillOpacity="0.35" />
 
       {/* Bus Wheels */}
       <rect x="46" y="70.5" width="8.5" height="6.5" rx="3" fill="#FFFFFF" />
       <rect x="73.5" y="70.5" width="8.5" height="6.5" rx="3" fill="#FFFFFF" />
 
-      {/* Small Turquoise Curved Route Line & Circular Destination Point (#00D6B2) */}
+      {/* Green Curved Journey Line & Endpoint (#16853B) */}
       <path
-        d="M44 85C54 93 74 91 84 82"
-        stroke="#00D6B2"
-        strokeWidth="4.5"
+        d="M42 85C53 95 73 92 86 81"
+        stroke="#16853B"
+        strokeWidth="5"
         strokeLinecap="round"
       />
-      <circle cx="86" cy="80" r="6" fill="#00D6B2" stroke="#FFFFFF" strokeWidth="2.2" />
+      <circle cx="87" cy="80" r="5.5" fill="#16853B" stroke="#FFFFFF" strokeWidth="2" />
     </svg>
   );
 }
@@ -81,9 +80,8 @@ interface BrandLogoProps {
 }
 
 /**
- * Horizontal Sanchari Yatra logo lockup:
- * Desktop: 46px pin icon + bold spaced wordmark.
- * Mobile (compact): 38px pin icon + 22px spaced wordmark fitting >=320px viewports cleanly.
+ * Horizontal Sanchari Yatra serif wordmark:
+ * Sanchari (#062654 dark navy) + Yatra (#B7350B terracotta orange) / సంచారి యాత్ర.
  */
 export function BrandLogo({
   language,
@@ -93,32 +91,32 @@ export function BrandLogo({
 }: BrandLogoProps) {
   const isDarkSurface = onDarkHeader || theme === 'dark';
   return (
-    <div className="flex items-center gap-2 min-w-0 shrink-0">
-      <SanchariPinIcon size={compact ? 38 : 46} />
+    <div className="flex items-center gap-1.5 min-[360px]:gap-2 min-w-0">
+      <SanchariPinIcon size={compact ? 34 : 42} />
       <div className="min-w-0">
         <span
-          className={`block truncate font-extrabold leading-none tracking-tight ${
+          className={`block truncate font-serif font-black leading-none tracking-tight ${
             compact
-              ? 'text-[19px] min-[360px]:text-[22px]'
-              : 'text-[24px] sm:text-[26px]'
+              ? 'text-[17px] min-[360px]:text-[20px] sm:text-[22px]'
+              : 'text-[20px] xl:text-[25px]'
           }`}
         >
           {language === 'te' ? (
             <>
-              <span className={isDarkSurface ? 'text-white' : 'text-[#081733]'}>సంచారి </span>
-              <span className={isDarkSurface ? 'text-[#60A5FA]' : 'text-[#0045EE]'}>యాత్ర</span>
+              <span className={isDarkSurface ? 'text-[#FFF9F0]' : 'text-[#062654]'}>సంచారి </span>
+              <span className={isDarkSurface ? 'text-[#F4A261]' : 'text-[#B7350B]'}>యాత్ర</span>
             </>
           ) : (
             <>
-              <span className={isDarkSurface ? 'text-white' : 'text-[#081733]'}>Sanchari </span>
-              <span className={isDarkSurface ? 'text-[#60A5FA]' : 'text-[#0045EE]'}>Yatra</span>
+              <span className={isDarkSurface ? 'text-[#FFF9F0]' : 'text-[#062654]'}>Sanchari </span>
+              <span className={isDarkSurface ? 'text-[#F4A261]' : 'text-[#B7350B]'}>Yatra</span>
             </>
           )}
         </span>
         {!compact && (
           <span
-            className={`mt-0.5 block truncate text-[11px] font-medium leading-tight ${
-              isDarkSurface ? 'text-slate-300' : 'text-[#64748B]'
+            className={`mt-0.5 hidden xl:block truncate text-[11px] font-medium leading-tight ${
+              isDarkSurface ? 'text-[#CBB8AE]' : 'text-[#65564F]'
             }`}
           >
             {language === 'te' ? 'మీ ప్రయాణానికి మా తోడు' : 'Your Travel Companion'}

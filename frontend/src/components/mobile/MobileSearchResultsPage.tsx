@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ArrowUpDown,
   Bookmark,
+  Bus,
   Navigation,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -24,7 +25,6 @@ import type {
 } from '@/types/transit';
 import {
   getBusAmenities,
-  getBusBadgeColor,
   getBusCategory,
   normalizeBusType,
 } from '@/utils/busCategories';
@@ -55,8 +55,8 @@ type ResultsSortKey = 'earliest_dep' | 'earliest_arr' | 'shortest_dur' | 'live_f
 const PRIORITY_CATEGORIES: BusCategory[] = [
   'pallevelugu',
   'express',
-  'ultra_deluxe',
   'super_luxury',
+  'ultra_deluxe',
   'indra',
   'garuda',
   'garuda_plus',
@@ -64,6 +64,30 @@ const PRIORITY_CATEGORIES: BusCategory[] = [
   'metro_express',
   'city_ordinary',
 ];
+
+function getResultsCategoryBadgeCls(category: BusCategory): string {
+  switch (category) {
+    case 'pallevelugu':
+    case 'city_ordinary':
+      return 'bg-green-100 text-green-800 border-green-300';
+    case 'express':
+    case 'metro_express':
+      return 'bg-sky-100 text-sky-800 border-sky-300';
+    case 'super_luxury':
+      return 'bg-red-100 text-red-800 border-red-300';
+    case 'ultra_deluxe':
+      return 'bg-purple-100 text-purple-800 border-purple-300';
+    case 'indra':
+    case 'metro_luxury':
+      return 'bg-cyan-100 text-cyan-800 border-cyan-300';
+    case 'garuda':
+    case 'garuda_plus':
+    case 'amaravathi':
+      return 'bg-amber-100 text-amber-900 border-amber-300';
+    default:
+      return 'bg-[#FFF9F0] text-[#360B19] border-[#E9DAC8]';
+  }
+}
 
 function parseClockSeconds(raw: string | null): number {
   if (!raw) return 999_999;
@@ -115,10 +139,10 @@ function resolveOptionCategory(
 }
 
 /**
- * ManaMitra Search Results (/results — Second Reference Screen):
- * Top journey bar, filter chips, 4 sort options, white 16px result cards
- * with left 124x92 actual APSRTC category photograph (object-contain), bold category/service/timings,
- * blue filled "Track bus" button, royal blue "View route" text action opening complete stop timeline/map preview.
+ * Sanchari Yatra Screen 2 — Warm Cream & Terracotta Bus Search Results (/results):
+ * Maroon serif route heading + actual count + scrollable filter chips with counts +
+ * responsive horizontal CSS grid cards (~46% coach photo left, category badge/timings/corridor right,
+ * full-width Track (outlined) + View route (filled terracotta) action row below).
  */
 export function MobileSearchResultsPage({
   language,
@@ -137,7 +161,7 @@ export function MobileSearchResultsPage({
 }: MobileSearchResultsPageProps) {
   const mapRef = useRef<RadarViewportHandle>(null) as RefObject<RadarViewportHandle>;
   const mapPreviewSectionRef = useRef<HTMLElement | null>(null);
-  const stateStorageKey = `manamitra_res_${fromStopId}_${toStopId}_${journeyDate}`;
+  const stateStorageKey = `sanchari_res_${fromStopId}_${toStopId}_${journeyDate}`;
 
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -274,45 +298,54 @@ export function MobileSearchResultsPage({
   }, [vehicles]);
 
   const availableStats = useMemo(() => {
-    const presentCats = new Set<BusCategory>();
-    let hasAc = false;
-    let hasNonAc = false;
-    let hasLive = false;
+    const catCounts = new Map<BusCategory, number>();
+    let acCount = 0;
+    let nonAcCount = 0;
+    let liveCount = 0;
 
     for (const opt of options) {
       const leg = opt.legs.find((l) => l.mode !== 'walk') ?? opt.legs[0];
       const matched = leg?.liveVehicleId ? vehicleMap.get(leg.liveVehicleId) ?? null : null;
       const cat = resolveOptionCategory(leg, matched);
-      if (cat !== 'unclassified') presentCats.add(cat);
+      if (cat !== 'unclassified') {
+        catCounts.set(cat, (catCounts.get(cat) ?? 0) + 1);
+      }
       const amenities = getBusAmenities(cat, matched?.ac, matched?.seatsTotal, language);
-      if (amenities.acLabel === 'AC') hasAc = true;
-      if (amenities.acLabel && amenities.acLabel !== 'AC') hasNonAc = true;
-      if (matched && matched.freshness === 'fresh') hasLive = true;
+      if (amenities.acLabel === 'AC') acCount += 1;
+      if (amenities.acLabel && amenities.acLabel !== 'AC') nonAcCount += 1;
+      if (matched && matched.freshness === 'fresh') liveCount += 1;
     }
 
-    return { presentCats, hasAc, hasNonAc, hasLive };
+    return { catCounts, acCount, nonAcCount, liveCount };
   }, [options, vehicleMap, language]);
 
   const filterChips = useMemo(() => {
     const chips: Array<{ id: CategoryFilterKey; label: string }> = [
-      { id: 'all', label: t(language, 'allCategories') },
+      { id: 'all', label: `${t(language, 'allCategories')} (${options.length})` },
     ];
     for (const cat of PRIORITY_CATEGORIES) {
-      if (availableStats.presentCats.has(cat)) {
-        chips.push({ id: cat, label: getBusCategory(cat, language) });
+      const count = availableStats.catCounts.get(cat) ?? 0;
+      if (count > 0) {
+        chips.push({ id: cat, label: `${getBusCategory(cat, language)} (${count})` });
       }
     }
-    if (availableStats.hasAc) {
-      chips.push({ id: 'ac', label: 'AC' });
+    if (availableStats.acCount > 0) {
+      chips.push({ id: 'ac', label: `AC (${availableStats.acCount})` });
     }
-    if (availableStats.hasNonAc) {
-      chips.push({ id: 'non_ac', label: language === 'te' ? 'నాన్-AC' : 'Non-AC' });
+    if (availableStats.nonAcCount > 0) {
+      chips.push({
+        id: 'non_ac',
+        label: `${language === 'te' ? 'నాన్-AC' : 'Non-AC'} (${availableStats.nonAcCount})`,
+      });
     }
-    if (availableStats.hasLive) {
-      chips.push({ id: 'live', label: language === 'te' ? 'లైవ్ బస్సులు' : 'Live buses' });
+    if (availableStats.liveCount > 0) {
+      chips.push({
+        id: 'live',
+        label: `${language === 'te' ? 'లైవ్' : 'Live'} (${availableStats.liveCount})`,
+      });
     }
     return chips;
-  }, [availableStats, language]);
+  }, [availableStats, options.length, language]);
 
   const filteredAndSortedOptions = useMemo(() => {
     const filtered = options.filter((opt) => {
@@ -418,43 +451,48 @@ export function MobileSearchResultsPage({
   const titleRoute = `${fromName || fromStopId} → ${toName || toStopId}`;
 
   return (
-    <div className="min-h-[calc(100dvh-62px)] bg-[#F8FAFC] pb-10">
-      {/* Top Bar */}
-      <div className="border-b border-[#DCE3ED] bg-white px-4 py-3">
-        <div className="flex items-center justify-between gap-2">
+    <div className="min-h-[calc(100dvh-60px)] w-full bg-[#FFF9F0] pb-12 text-[#360B19]">
+      {/* Top Section: Maroon Serif Journey Heading + Bus Icon + Actual Count */}
+      <div className="border-b border-[#E9DAC8] bg-[#FFFAF3] px-4 py-3">
+        <div className="flex items-start justify-between gap-2">
           <button
             type="button"
             onClick={onBack}
             aria-label="Back to search"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] text-[#081733] hover:bg-[#EAF3FF]"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] text-[#41091B] hover:bg-[#FCE1D6]"
           >
             <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </button>
 
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[20px] sm:text-[22px] font-bold text-[#081733]">{titleRoute}</h1>
-            <p className="truncate text-[13px] text-[#64748B]">
+          <div className="min-w-0 flex-1 pt-0.5">
+            <div className="flex items-center gap-1.5">
+              <Bus className="h-4 w-4 shrink-0 text-[#B83208]" aria-hidden="true" />
+              <h1 className="font-serif text-[clamp(18px,5vw,25px)] font-bold leading-snug text-[#41091B] break-words">
+                {titleRoute}
+              </h1>
+            </div>
+            <p className="mt-0.5 text-[13px] text-[#65564F]">
               {formatDateHeading(journeyDate, language)} ·{' '}
               {loading
                 ? t(language, 'loadingText')
-                : `${filteredAndSortedOptions.length} ${language === 'te' ? 'బస్సులు' : 'buses'}`}
+                : `${filteredAndSortedOptions.length} ${language === 'te' ? 'బస్సులు దొరికాయి' : 'buses found'}`}
             </p>
           </div>
 
           <button
             type="button"
             onClick={onEditSearch}
-            className="min-h-[44px] shrink-0 rounded-[12px] border border-[#DCE3ED] bg-white px-3 text-xs font-bold text-[#0045EE] hover:bg-[#EAF3FF]"
+            className="min-h-[44px] shrink-0 rounded-[12px] border border-[#E9DAC8] bg-[#FFF9F0] px-3 text-xs font-bold text-[#B83208] hover:border-[#B83208]"
           >
             {language === 'te' ? 'మార్చు' : 'Edit'}
           </button>
         </div>
 
-        {/* Filter Chips */}
+        {/* Category Filter Chips (Horizontal scroll ONLY inside this row) */}
         <div className="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
           <span
             aria-hidden="true"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#DCE3ED] bg-[#F8FAFC] text-[#64748B]"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E9DAC8] bg-[#FFF9F0] text-[#65564F]"
           >
             <SlidersHorizontal className="h-4 w-4" />
           </span>
@@ -469,10 +507,10 @@ export function MobileSearchResultsPage({
                   setFilterKey(chip.id);
                   setSelectedCardIdx(0);
                 }}
-                className={`min-h-[36px] shrink-0 rounded-full px-3.5 text-xs font-semibold transition-colors ${
+                className={`min-h-[38px] shrink-0 rounded-full px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-[#0045EE] text-white'
-                    : 'border border-[#DCE3ED] bg-white text-[#253858]'
+                    ? 'bg-[#B83208] text-white'
+                    : 'border border-[#E9DAC8] bg-[#FFF9F0] text-[#360B19] hover:border-[#B83208]'
                 }`}
               >
                 {chip.label}
@@ -481,18 +519,18 @@ export function MobileSearchResultsPage({
           })}
         </div>
 
-        {/* Sort Controls */}
+        {/* Sort Row */}
         {!loading && options.length > 1 && (
           <div className="mt-2.5 flex items-center justify-between gap-2 pt-1 text-xs">
-            <span className="inline-flex items-center gap-1 font-semibold text-[#64748B]">
-              <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 font-semibold text-[#65564F]">
+              <ArrowUpDown className="h-3.5 w-3.5 text-[#B83208]" aria-hidden="true" />
               <span>{t(language, 'sortByLabel')}</span>
             </span>
             <select
               aria-label={t(language, 'sortByLabel')}
               value={sortKey}
               onChange={(e) => setSortKey(e.target.value as ResultsSortKey)}
-              className="min-h-[36px] rounded-[10px] border border-[#DCE3ED] bg-[#F8FAFC] px-2.5 text-xs font-semibold text-[#081733]"
+              className="min-h-[38px] rounded-[10px] border border-[#E9DAC8] bg-[#FFF9F0] px-2.5 text-xs font-semibold text-[#360B19]"
             >
               <option value="earliest_dep">{t(language, 'sortEarliest')}</option>
               <option value="earliest_arr">{t(language, 'sortEarliestArrival')}</option>
@@ -503,7 +541,7 @@ export function MobileSearchResultsPage({
         )}
       </div>
 
-      <div className="mx-auto max-w-2xl px-4 pt-4 space-y-4">
+      <div className="page-container max-w-2xl pt-4 space-y-4">
         {errorMsg && <ErrorBanner message={errorMsg} />}
 
         {loading ? (
@@ -521,7 +559,7 @@ export function MobileSearchResultsPage({
           />
         ) : (
           <>
-            {/* Premium White Bus Result Cards */}
+            {/* Compact Responsive Horizontal Result Cards */}
             <ul className="space-y-4">
               {initialOptions.map((opt, idx) => {
                 const mainLeg = opt.legs.find((l) => l.mode !== 'walk') ?? opt.legs[0];
@@ -534,7 +572,7 @@ export function MobileSearchResultsPage({
                   : null;
                 const category = resolveOptionCategory(mainLeg, matchedVehicle);
                 const categoryName = getBusCategory(category, language);
-                const badgeStyle = getBusBadgeColor(category);
+                const badgeCls = getResultsCategoryBadgeCls(category);
                 const amenities = getBusAmenities(
                   category,
                   matchedVehicle?.ac,
@@ -567,13 +605,13 @@ export function MobileSearchResultsPage({
                 return (
                   <li
                     key={cardKey}
-                    className={`rounded-[16px] border bg-white p-4 shadow-sm transition-colors ${
+                    className={`rounded-[16px] border bg-[#FFFAF3] p-3.5 sm:p-4 shadow-sm transition-colors ${
                       isSelected
-                        ? 'border-[#0045EE] ring-1 ring-[#0045EE]/25'
-                        : 'border-[#DCE3ED]'
+                        ? 'border-[#B83208] ring-1 ring-[#B83208]/30'
+                        : 'border-[#E9DAC8]'
                     }`}
                   >
-                    {/* Top: Left 124-140px Actual Photograph + Right Bold Service Info */}
+                    {/* Grid: ~46% Coach Photo Left + Details Right (stacks seamlessly at <350px) */}
                     <div
                       role="button"
                       tabIndex={0}
@@ -594,26 +632,29 @@ export function MobileSearchResultsPage({
                           }
                         }
                       }}
-                      className="flex cursor-pointer items-start gap-3.5 text-left focus-visible:outline-none"
+                      className="grid grid-cols-1 min-[350px]:grid-cols-[46%_minmax(0,1fr)] gap-3 items-center cursor-pointer text-left focus-visible:outline-none"
                     >
                       <BusPhoto
                         category={category}
                         rawServiceType={matchedVehicle?.rawServiceType}
                         language={language}
-                        className="h-[92px] w-[120px] sm:h-[102px] sm:w-[140px] shrink-0 rounded-[12px]"
+                        className="aspect-[16/10] w-full rounded-[12px] border-[#E9DAC8] bg-[#FFF9F0]"
                       />
 
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h2 className="truncate text-[20px] sm:text-[22px] font-bold leading-tight text-[#081733]">
+                      <div className="min-w-0 space-y-1.5">
+                        <div className="flex items-start justify-between gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span
+                              className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-bold ${badgeCls}`}
+                            >
                               {categoryName}
-                            </h2>
-                            <p className="mt-0.5 truncate text-[13px] font-semibold text-[#64748B]">
-                              {serviceNo
-                                ? `${t(language, 'serviceLabelPrefix')} ${serviceNo}`
-                                : 'APSRTC Scheduled'}
-                            </p>
+                            </span>
+                            {isLiveFresh && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-bold text-[#15803D]">
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#15803D]" />
+                                Live
+                              </span>
+                            )}
                           </div>
 
                           <button
@@ -624,10 +665,10 @@ export function MobileSearchResultsPage({
                             }}
                             aria-label="Toggle favourite bus"
                             aria-pressed={isSaved}
-                            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] border transition-colors ${
+                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border transition-colors ${
                               isSaved
-                                ? 'border-[#F97316] bg-orange-50 text-[#F97316]'
-                                : 'border-[#DCE3ED] bg-[#F8FAFC] text-[#64748B] hover:text-[#0045EE]'
+                                ? 'border-[#B83208] bg-[#FCE1D6] text-[#B83208]'
+                                : 'border-[#E9DAC8] bg-[#FFF9F0] text-[#65564F] hover:text-[#B83208]'
                             }`}
                           >
                             <Bookmark
@@ -638,61 +679,52 @@ export function MobileSearchResultsPage({
                           </button>
                         </div>
 
-                        {/* Departure → Arrival & Source → Destination */}
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[19px] sm:text-[20px] font-bold leading-none text-[#081733]">
-                          <span>{formatClock(mainLeg.departureTime)}</span>
-                          <ArrowRight className="h-4 w-4 text-[#0045EE]" aria-hidden="true" />
-                          <span>{formatClock(lastLeg.arrivalTime)}</span>
-                          {durationText && (
-                            <span className="ml-auto text-xs font-semibold text-[#64748B]">
-                              {durationText}
-                              {distanceText ? ` · ${distanceText}` : ''}
-                            </span>
-                          )}
+                        {/* Large Departure Time + Arrival */}
+                        <div className="flex flex-wrap items-baseline gap-1.5 leading-none">
+                          <span className="font-serif text-[clamp(20px,5.5vw,26px)] font-black text-[#41091B]">
+                            {formatClock(mainLeg.departureTime)}
+                          </span>
+                          <ArrowRight className="h-4 w-4 shrink-0 text-[#B83208] self-center" aria-hidden="true" />
+                          <span className="text-[15px] font-bold text-[#65564F]">
+                            {formatClock(lastLeg.arrivalTime)}
+                          </span>
                         </div>
 
-                        <p className="truncate text-[13px] font-medium text-[#253858]">
+                        {/* Wrappable Route Corridor + Duration / Service */}
+                        <p className="text-[13px] font-semibold leading-snug text-[#360B19] break-words">
                           {mainLeg.fromStopName} → {lastLeg.toStopName}
                         </p>
 
-                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                          {amenities.acLabel && (
-                            <span
-                              className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${badgeStyle.bg} ${badgeStyle.text} ${badgeStyle.border}`}
-                            >
-                              {amenities.acLabel}
-                            </span>
-                          )}
-                          {isLiveFresh && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-bold text-[#16A34A]">
-                              <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A]" />
-                              Live
-                            </span>
-                          )}
-                          {opt.kind === 'transfer' && (
-                            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                              {t(language, 'oneTransfer')}
-                            </span>
-                          )}
-                        </div>
+                        <p className="text-[12px] text-[#65564F] leading-snug">
+                          {serviceNo ? `${t(language, 'serviceLabelPrefix')} ${serviceNo}` : 'APSRTC'}
+                          {durationText ? ` · ${durationText}` : ''}
+                          {distanceText ? ` · ${distanceText}` : ''}
+                          {amenities.acLabel ? ` · ${amenities.acLabel}` : ''}
+                        </p>
+
+                        {opt.kind === 'transfer' && (
+                          <span className="inline-block rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                            {t(language, 'oneTransfer')}
+                          </span>
+                        )}
                       </div>
                     </div>
 
-                    {/* Bottom Actions: Blue Filled Track bus + Royal Blue View route text action */}
-                    <div className="mt-3.5 flex items-center justify-between gap-3 border-t border-[#DCE3ED] pt-3">
+                    {/* Full-Width Bottom Actions Row (Prevents Button/Photo/Time Overlap) */}
+                    <div className="mt-3.5 grid grid-cols-2 gap-2.5 border-t border-[#E9DAC8] pt-3">
                       <button
                         type="button"
                         onClick={() => onTrackBus(mainLeg)}
-                        className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[12px] bg-[#0045EE] px-4 text-[14px] font-semibold text-white transition-colors hover:bg-[#0039CC]"
+                        className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-[12px] border-2 border-[#B83208] bg-[#FFF9F0] px-3 text-[14px] sm:text-[15px] font-bold text-[#B83208] transition-colors hover:bg-[#FCE1D6]"
                       >
-                        <Navigation className="h-4 w-4 text-white" aria-hidden="true" />
-                        <span>{t(language, 'trackLiveBtn')}</span>
+                        <Navigation className="h-4 w-4" aria-hidden="true" />
+                        <span>{language === 'te' ? 'ట్రాక్' : 'Track'}</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => void handleSelectPreview(idx, mainLeg, true)}
-                        className="flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] px-4 text-[14px] font-semibold text-[#0045EE] hover:bg-[#EAF3FF]"
+                        className="flex min-h-[44px] items-center justify-center rounded-[12px] bg-[#B83208] px-3 text-[14px] sm:text-[15px] font-bold text-white transition-colors hover:bg-[#962706]"
                       >
                         {t(language, 'showRouteBtn')}
                       </button>
@@ -706,7 +738,7 @@ export function MobileSearchResultsPage({
               <button
                 type="button"
                 onClick={() => setShowAllResults(true)}
-                className="flex min-h-[44px] w-full items-center justify-center rounded-[12px] border border-[#DCE3ED] bg-white text-xs font-bold text-[#0045EE] shadow-sm hover:bg-[#EAF3FF]/50"
+                className="flex min-h-[44px] w-full items-center justify-center rounded-[12px] border border-[#E9DAC8] bg-[#FFFAF3] text-xs font-bold text-[#B83208] shadow-sm hover:bg-[#FCE1D6]/50"
               >
                 {language === 'te'
                   ? `మరో ${remainingCount} బస్సులను చూడండి`
@@ -714,20 +746,20 @@ export function MobileSearchResultsPage({
               </button>
             )}
 
-            {/* Complete Stop Timeline & Route Map Preview */}
+            {/* Complete Stop Timeline & Warm Route Map Preview */}
             <section
               ref={mapPreviewSectionRef}
               aria-label="Route map preview"
-              className="rounded-[16px] border border-[#DCE3ED] bg-white overflow-hidden shadow-sm"
+              className="rounded-[16px] border border-[#E9DAC8] bg-[#FFFAF3] overflow-hidden shadow-sm"
             >
-              <div className="flex items-center justify-between gap-2 border-b border-[#DCE3ED] px-4 py-3">
+              <div className="flex items-center justify-between gap-2 border-b border-[#E9DAC8] px-4 py-3">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-[#081733]">
+                  <p className="truncate font-serif text-sm font-bold text-[#41091B]">
                     {selectedLeg
                       ? `${selectedLeg.serviceNumber || selectedLeg.shortName || ''} · ${titleRoute}`
                       : titleRoute}
                   </p>
-                  <p className="text-xs text-[#64748B]">
+                  <p className="text-xs text-[#65564F]">
                     {selectedRouteDistanceKm
                       ? `${selectedRouteDistanceKm} km · ${routeOverlay?.stops.length ?? 0} ${t(language, 'stopsShortLabel')}`
                       : `${routeOverlay?.stops.length ?? 0} ${t(language, 'stopsShortLabel')}`}
@@ -737,7 +769,7 @@ export function MobileSearchResultsPage({
                   <button
                     type="button"
                     onClick={() => onTrackBus(selectedLeg)}
-                    className="min-h-[38px] shrink-0 rounded-[10px] bg-[#EAF3FF] px-3 text-xs font-bold text-[#0045EE]"
+                    className="min-h-[38px] shrink-0 rounded-[10px] bg-[#FCE1D6] px-3 text-xs font-bold text-[#B83208]"
                   >
                     {language === 'te' ? 'లైవ్ మ్యాప్' : 'Open Live Map'}
                   </button>
@@ -772,18 +804,18 @@ export function MobileSearchResultsPage({
               </div>
 
               {routeOverlay && routeOverlay.stops.length > 0 && (
-                <div className="border-t border-[#DCE3ED] p-4">
-                  <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-[#64748B]">
+                <div className="border-t border-[#E9DAC8] p-4">
+                  <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-[#65564F]">
                     {t(language, 'tripProgressTitle')} ({routeOverlay.stops.length})
                   </h3>
-                  <ol className="max-h-56 overflow-y-auto divide-y divide-[#DCE3ED] text-xs">
+                  <ol className="max-h-56 overflow-y-auto divide-y divide-[#E9DAC8] text-xs">
                     {routeOverlay.stops.map((stop) => (
                       <li
                         key={`${stop.stopSequence}-${stop.stopId}`}
-                        className="flex items-center justify-between py-2"
+                        className="flex items-center justify-between gap-2 py-2"
                       >
-                        <span className="font-semibold text-[#081733]">{stop.stopName}</span>
-                        <span className="font-bold text-[#253858] tabular-nums">
+                        <span className="font-semibold text-[#360B19]">{stop.stopName}</span>
+                        <span className="shrink-0 font-bold text-[#41091B] tabular-nums">
                           {formatClock(stop.arrivalTime ?? stop.departureTime)}
                         </span>
                       </li>

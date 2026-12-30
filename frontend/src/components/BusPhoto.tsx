@@ -38,9 +38,9 @@ export function BusPhoto({
       <div
         role="img"
         aria-label={label}
-        className={`flex flex-col items-center justify-center gap-1 border border-[#DCE3ED] bg-[#EAF3FF]/60 text-[#64748B] ${className}`}
+        className={`flex flex-col items-center justify-center gap-1 border border-[#E9DAC8] bg-[#FFF9F0] text-[#65564F] ${className}`}
       >
-        <Bus className="h-6 w-6 text-[#0045EE]" aria-hidden="true" />
+        <Bus className="h-6 w-6 text-[#B83208]" aria-hidden="true" />
         <span className="px-1.5 text-center text-[10px] font-semibold leading-tight">
           APSRTC
         </span>
@@ -50,7 +50,7 @@ export function BusPhoto({
 
   return (
     <div
-      className={`overflow-hidden border border-[#DCE3ED] bg-[#F8FAFC] p-1 flex items-center justify-center ${className}`}
+      className={`overflow-hidden border border-[#E9DAC8] bg-[#FFF9F0] p-1 flex items-center justify-center ${className}`}
     >
       <img
         src={src}

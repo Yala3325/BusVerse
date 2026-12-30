@@ -8,9 +8,9 @@ interface CountrysideHeroProps {
 }
 
 /**
- * Original Andhra Pradesh countryside vector & WebP hero banner:
- * Blue sky, Eastern Ghats hills, lush green agricultural fields, coconut palms,
- * curved highway, and a green-and-white APSRTC Palle Velugu bus.
+ * Warm Andhra Pradesh daylight countryside hero:
+ * Agricultural green fields, coconut palms, hills, countryside highway,
+ * and visible green-and-yellow APSRTC Palle Velugu coach beneath crisp HTML serif heading.
  */
 export function CountrysideHero({ language, compact = false }: CountrysideHeroProps) {
   const [webpReady, setWebpReady] = useState(true);
@@ -18,121 +18,109 @@ export function CountrysideHero({ language, compact = false }: CountrysideHeroPr
   return (
     <section
       aria-label={t(language, 'heroHeading')}
-      className={`relative w-full overflow-hidden bg-gradient-to-b from-[#DBEAFE] via-[#E0F2FE] to-[#F8FAFC] ${
+      className={`relative w-full overflow-hidden bg-gradient-to-b from-[#FCE9D2] via-[#EBF2D8] to-[#FFF9F0] ${
         compact
-          ? 'rounded-[16px] border border-[#DCE3ED] min-h-[150px] pb-6 pt-4'
-          : 'min-h-[29dvh] sm:min-h-[225px] pb-14 pt-5'
+          ? 'rounded-[18px] border border-[#E9DAC8] min-h-[175px] pb-8 pt-4'
+          : 'min-h-[240px] h-[clamp(240px,38svh,360px)] pt-5 pb-14'
       }`}
     >
-      {/* Pre-generated countryside WebP when present, with crisp inline SVG fallback */}
+      {/* Responsive Daylight Countryside Image (complete coach preserved cleanly) */}
       {webpReady && (
         <img
           src="/images/hero/andhra-landscape.webp"
-          alt="Andhra Pradesh countryside highway with APSRTC Palle Velugu bus"
+          alt="Andhra Pradesh countryside agricultural fields and green-yellow APSRTC Palle Velugu bus"
           onError={() => setWebpReady(false)}
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-bottom"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right-bottom"
         />
       )}
 
-      {/* Fallback & crisp vector overlay when WebP is unavailable */}
+      {/* Vector Fallback if WebP unavailable */}
       {!webpReady && (
         <svg
-          viewBox="0 0 800 260"
+          viewBox="0 0 800 280"
           fill="none"
           preserveAspectRatio="xMidYMax slice"
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 h-full w-full"
         >
-        <defs>
-          <linearGradient id="mmSky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#CBE4FF" />
-            <stop offset="70%" stopColor="#E6F3FF" />
-            <stop offset="100%" stopColor="#F8FAFC" />
-          </linearGradient>
-        </defs>
-        <rect width="800" height="260" fill="url(#mmSky)" />
-
-        {/* Distant hills (Eastern Ghats) */}
-        <path
-          d="M0 175 Q110 112 230 154 T460 142 T700 132 L800 160 L800 260 L0 260 Z"
-          fill="#BFE3C0"
-        />
-        <path
-          d="M0 190 Q160 140 310 174 T620 160 L800 185 L800 260 L0 260 Z"
-          fill="#DDEFCB"
-        />
-
-        {/* Green agricultural fields */}
-        <path
-          d="M0 195 Q240 168 480 192 T800 184 L800 260 L0 260 Z"
-          fill="#C5E6A6"
-        />
-        <path
-          d="M0 220 Q280 196 540 218 T800 210 L800 260 L0 260 Z"
-          fill="#86EFAC"
-          fillOpacity="0.6"
-        />
-
-        {/* Curved highway */}
-        <path
-          d="M-20 256 C180 214 390 224 820 194 L820 232 C420 254 200 248 -20 278 Z"
-          fill="#475569"
-        />
-        <path
-          d="M0 258 C195 224 410 235 805 210"
-          stroke="#FFFFFF"
-          strokeOpacity="0.88"
-          strokeWidth="3"
-          strokeDasharray="14 12"
-          strokeLinecap="round"
-        />
-
-        {/* Coconut palms (Left) */}
-        <g transform="translate(58 106)">
-          <path d="M18 92 Q24 52 26 22" stroke="#78350F" strokeWidth="4.5" strokeLinecap="round" />
-          <path d="M26 22 Q6 14 -2 24" stroke="#15803D" strokeWidth="4" strokeLinecap="round" />
-          <path d="M26 22 Q12 4 6 8" stroke="#16A34A" strokeWidth="4" strokeLinecap="round" />
-          <path d="M26 22 Q44 10 52 20" stroke="#16A34A" strokeWidth="4" strokeLinecap="round" />
-          <path d="M26 22 Q46 28 48 40" stroke="#15803D" strokeWidth="3.5" strokeLinecap="round" />
-        </g>
-
-        {/* Coconut palms (Right) */}
-        <g transform="translate(684 86)">
-          <path d="M22 108 Q16 62 18 24" stroke="#78350F" strokeWidth="5" strokeLinecap="round" />
-          <path d="M18 24 Q-4 14 -12 26" stroke="#16A34A" strokeWidth="4" strokeLinecap="round" />
-          <path d="M18 24 Q2 2 14 -2" stroke="#15803D" strokeWidth="4" strokeLinecap="round" />
-          <path d="M18 24 Q42 8 50 22" stroke="#16A34A" strokeWidth="4" strokeLinecap="round" />
-          <path d="M18 24 Q42 28 44 42" stroke="#15803D" strokeWidth="3.5" strokeLinecap="round" />
-        </g>
-
-        {/* Green and White APSRTC Palle Velugu bus travelling on the curved highway */}
-        <g transform="translate(530 183) rotate(-4.5)">
-          <ellipse cx="44" cy="36" rx="42" ry="5" fill="#081733" fillOpacity="0.2" />
-          <rect x="4" y="6" width="80" height="28" rx="6" fill="#FFFFFF" stroke="#15803D" strokeWidth="1.6" />
-          <rect x="4" y="19" width="80" height="12" rx="3" fill="#16A34A" />
-          <rect x="6" y="21" width="76" height="3" fill="#FACC15" />
-          <rect x="10" y="9" width="14" height="9" rx="2" fill="#081733" fillOpacity="0.85" />
-          <rect x="27" y="9" width="14" height="9" rx="2" fill="#081733" fillOpacity="0.85" />
-          <rect x="44" y="9" width="14" height="9" rx="2" fill="#081733" fillOpacity="0.85" />
-          <rect x="62" y="9" width="17" height="11" rx="2.5" fill="#081733" />
-          <circle cx="80" cy="24" r="2.2" fill="#FEF08A" />
-          <circle cx="22" cy="34" r="5.5" fill="#081733" stroke="#FFFFFF" strokeWidth="2" />
-          <circle cx="66" cy="34" r="5.5" fill="#081733" stroke="#FFFFFF" strokeWidth="2" />
-        </g>
+          <defs>
+            <linearGradient id="syWarmSky" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#FDF0DC" />
+              <stop offset="65%" stopColor="#EBF3D8" />
+              <stop offset="100%" stopColor="#FFF9F0" />
+            </linearGradient>
+          </defs>
+          <rect width="800" height="280" fill="url(#syWarmSky)" />
+          <path
+            d="M0 185 Q120 124 250 162 T490 148 T720 138 L800 168 L800 280 L0 280 Z"
+            fill="#C7DFB8"
+          />
+          <path
+            d="M0 206 Q200 176 460 198 T800 186 L800 280 L0 280 Z"
+            fill="#DCE8C8"
+          />
+          <path
+            d="M-20 264 C180 226 390 232 820 200 L820 242 C420 264 200 258 -20 288 Z"
+            fill="#574E4A"
+          />
+          <path
+            d="M0 266 C195 234 410 243 805 218"
+            stroke="#FFF9F0"
+            strokeWidth="3"
+            strokeDasharray="14 12"
+            strokeLinecap="round"
+          />
+          <g transform="translate(684 96)">
+            <path d="M22 108 Q16 62 18 24" stroke="#78350F" strokeWidth="5" strokeLinecap="round" />
+            <path d="M18 24 Q-4 14 -12 26" stroke="#15803D" strokeWidth="4" strokeLinecap="round" />
+            <path d="M18 24 Q2 2 14 -2" stroke="#16853B" strokeWidth="4" strokeLinecap="round" />
+            <path d="M18 24 Q42 8 50 22" stroke="#16853B" strokeWidth="4" strokeLinecap="round" />
+          </g>
+          <g transform="translate(520 190) rotate(-4)">
+            <rect x="4" y="6" width="82" height="28" rx="6" fill="#FFFFFF" stroke="#15803D" strokeWidth="1.6" />
+            <rect x="4" y="19" width="82" height="12" rx="3" fill="#16853B" />
+            <rect x="6" y="21" width="78" height="3" fill="#FACC15" />
+            <rect x="10" y="9" width="14" height="9" rx="2" fill="#062654" />
+            <rect x="27" y="9" width="14" height="9" rx="2" fill="#062654" />
+            <rect x="44" y="9" width="14" height="9" rx="2" fill="#062654" />
+            <rect x="62" y="9" width="17" height="11" rx="2.5" fill="#062654" />
+            <circle cx="22" cy="34" r="5.5" fill="#360B19" stroke="#FFFFFF" strokeWidth="2" />
+            <circle cx="66" cy="34" r="5.5" fill="#360B19" stroke="#FFFFFF" strokeWidth="2" />
+          </g>
         </svg>
       )}
 
-      {/* Upper-left Hero Copy (matches approved layout) */}
-      <div className="relative z-10 mx-auto max-w-lg px-4 text-left">
-        <div className="inline-block max-w-[85%] rounded-[14px] bg-white/82 px-3.5 py-2 backdrop-blur-sm border border-white/85 shadow-sm">
+      {/* Subtle warm top wash ensuring HTML serif text stays crisp */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#FFF9F0]/80 via-[#FFF9F0]/40 to-transparent"
+      />
+
+      {/* HTML Bold Maroon Serif Heading with Curved Terracotta Underline */}
+      <div className="relative z-10 page-container max-w-lg text-left">
+        <div className="inline-block">
           <h1
-            className={`${
-              compact ? 'text-[22px]' : 'text-[28px] min-[390px]:text-[31px] sm:text-[34px]'
-            } font-extrabold leading-tight tracking-tight text-[#081733]`}
+            className={`font-serif font-black leading-[1.08] tracking-tight text-[#41091B] ${
+              compact ? 'text-[24px] sm:text-[28px]' : 'text-[clamp(30px,8.5vw,46px)]'
+            }`}
           >
             {t(language, 'heroHeading')}
           </h1>
-          <p className="mt-1 font-telugu text-[15px] font-bold text-[#0045EE]">
+          {/* Curved Terracotta Underline */}
+          <svg
+            viewBox="0 0 220 14"
+            fill="none"
+            aria-hidden="true"
+            className="mt-0.5 h-3 w-40 sm:w-48"
+          >
+            <path
+              d="M3 10C56 2.5 148 2 216 9"
+              stroke="#B83208"
+              strokeWidth="4.5"
+              strokeLinecap="round"
+            />
+          </svg>
+          <p className="mt-1 font-telugu text-[14px] sm:text-[15px] font-bold text-[#B83208]">
             {language === 'te' ? t(language, 'tagline') : t(language, 'taglineTelugu')}
           </p>
         </div>
