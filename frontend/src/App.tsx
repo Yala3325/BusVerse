@@ -99,19 +99,30 @@ export function App() {
   } = useRecentSearches();
   const {
     vehicles,
+    liveStats,
     feedStatus,
     connectionState,
     isLoading: feedLoading,
     frontendErrorKind,
     nextReconnectInSec,
     refreshNow,
+    hydrateVehicleRoute,
   } = useLiveVehicles();
 
   const mapRef = useRef<RadarViewportHandle>(null);
-  const [activeTab, setActiveTab] = useState<NavTab>('journey');
+  const [activeTab, setActiveTab] = useState<NavTab>(() => {
+    if (typeof window === 'undefined') return 'journey';
+    const path = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (path === '/live' || path.startsWith('/bus/')) return 'radar';
+    if (path === '/explorer' || path === '/routes') return 'explorer';
+    if (path === '/nearby') return 'nearby';
+    if (path === '/saved') return 'saved';
+    return 'journey';
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategories, setSelectedCategories] = useState<BusCategory[]>([]);
   const [freshnessFilter, setFreshnessFilter] = useState<FreshnessFilter>('all');
+  const [motionFilter, setMotionFilter] = useState<'all' | 'moving' | 'stationary' | 'unknown' | 'delayed' | 'unavailable'>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('2d');
   const [coach3DOpen, setCoach3DOpen] = useState(false);
   const [mapHint, setMapHint] = useState<string | null>(null);
@@ -139,9 +150,25 @@ export function App() {
     };
   });
 
-  // Synchronize direct URL refreshes (/bus/:id, /live?bus=..., /live?route=...) cleanly
+  // Synchronize direct URL refreshes on both desktop & mobile (/live, /bus/:id, /results, etc.)
   useEffect(() => {
-    if (isDesktop) return;
+    if (isDesktop) {
+      const busParam =
+        mobileRoute.busId ?? mobileRoute.params.get('bus');
+      if (busParam && selectedVehicleId !== busParam) {
+        setSelectedVehicleId(busParam);
+      }
+      const routeParam = mobileRoute.params.get('route');
+      if (mobileRoute.page === 'live' && routeParam && !routeOverlay) {
+        void fetchRouteDetail(routeParam)
+          .then((detail) => {
+            setRouteOverlay(detail);
+            setRouteFitToken((n) => n + 1);
+          })
+          .catch(() => {});
+      }
+      return;
+    }
     if (mobileRoute.busId) {
       setSelectedVehicleId(mobileRoute.busId);
     }
@@ -174,15 +201,18 @@ export function App() {
     [vehicles],
   );
 
-  const filteredVehicles = useMemo(
-    () =>
-      filterVehicles(availableVehicles, {
-        query: searchQuery,
-        categories: selectedCategories,
-        freshness: freshnessFilter,
-      }),
-    [availableVehicles, searchQuery, selectedCategories, freshnessFilter],
-  );
+  const filteredVehicles = useMemo(() => {
+    const sourceList =
+      motionFilter === 'delayed' || motionFilter === 'unavailable'
+        ? vehicles
+        : availableVehicles;
+    return filterVehicles(sourceList, {
+      query: searchQuery,
+      categories: selectedCategories,
+      freshness: freshnessFilter,
+      motionFilter,
+    });
+  }, [vehicles, availableVehicles, searchQuery, selectedCategories, freshnessFilter, motionFilter]);
 
   const selectedBus = useMemo(
     () => availableVehicles.find((bus) => bus.vehicleId === selectedVehicleId) ?? null,
@@ -224,6 +254,7 @@ export function App() {
         if (!active || !detail) return;
         setSelectedBusRoute(detail);
         setRouteOverlay(detail);
+        hydrateVehicleRoute(busId, detail);
         if (fitOnLoadVehicleRef.current !== busId) {
           fitOnLoadVehicleRef.current = busId;
           setRouteFitToken((n) => n + 1);
@@ -253,6 +284,7 @@ export function App() {
     setSearchQuery('');
     setSelectedCategories([]);
     setFreshnessFilter('all');
+    setMotionFilter('all');
   };
 
   const handleSelectBus = (bus: VehicleObservation) => {
@@ -469,6 +501,22 @@ export function App() {
   };
 
   const handleSelectSavedItem = (item: SavedItem) => {
+    if (item.kind === 'journey' && (item.fromName || item.fromStopId) && (item.toName || item.toStopId)) {
+      const today = getAsiaKolkataTodayIso();
+      if (isDesktop) {
+        setActiveTab('journey');
+      } else {
+        const qs = new URLSearchParams({
+          from: item.fromStopId ?? item.fromName ?? '',
+          to: item.toStopId ?? item.toName ?? '',
+          fromName: item.fromName ?? item.fromStopId ?? '',
+          toName: item.toName ?? item.toStopId ?? '',
+          date: today,
+        });
+        mobileNavigate(`/results?${qs.toString()}`);
+      }
+      return;
+    }
     if (item.kind === 'bus' && item.id.startsWith('bus:')) {
       const id = item.id.slice(4);
       if (isDesktop) {
@@ -506,12 +554,11 @@ export function App() {
   const isSelectedBusSaved =
     selectedBus !== null && savedItems.some((item) => item.id === `bus:${selectedBus.vehicleId}`);
 
+  // BUG-001: Header Fresh GPS badge must display ONLY strict freshGPS (never combined with delayed/stale).
   const liveCount =
-    availableVehicles.length > 0
-      ? availableVehicles.length
-      : feedStatus?.freshVehicleCount !== null && feedStatus?.freshVehicleCount !== undefined
-        ? feedStatus.freshVehicleCount + (feedStatus.staleVehicleCount ?? 0)
-        : feedStatus?.reportedVehicleCount ?? 0;
+    vehicles.length > 0
+      ? liveStats.freshGPS
+      : feedStatus?.freshVehicleCount ?? 0;
   const usingCachedSnapshot =
     Boolean(feedStatus?.usingCachedSnapshot) ||
     connectionState === 'degraded' ||
@@ -575,7 +622,11 @@ export function App() {
                 draft={mobileDraft}
                 recentJourneys={recentJourneys}
                 recentStops={recentStops}
+                savedItems={savedItems}
+                vehicles={vehicles}
                 onUpdateDraft={setMobileDraft}
+                onRemoveSavedItem={removeItem}
+                onSelectSavedItem={handleSelectSavedItem}
                 onSubmitSearch={(resolved) => {
                   if (resolved.fromStop) recordStop(resolved.fromStop);
                   if (resolved.toStop) recordStop(resolved.toStop);
@@ -629,6 +680,18 @@ export function App() {
                 onEditSearch={() => mobileNavigate('/')}
                 onTrackBus={handleMobileTrackLeg}
                 onToggleSaveLeg={handleToggleSaveLeg}
+                onToggleSaveCorridor={({ fromStopId, toStopId, fromName, toName }) => {
+                  toggleItem({
+                    id: `journey:${fromName.toLowerCase()}->${toName.toLowerCase()}`,
+                    kind: 'journey',
+                    label: `${fromName} → ${toName}`,
+                    subtitle: `${fromStopId} → ${toStopId}`,
+                    fromStopId,
+                    toStopId,
+                    fromName,
+                    toName,
+                  });
+                }}
                 onOpenBusDetails={(busId, leg) => {
                   if (leg) {
                     handleTrackLiveJourneyBus(busId, leg.tripId, leg.routeId);
@@ -649,9 +712,11 @@ export function App() {
                 nextReconnectInSec={nextReconnectInSec}
                 searchQuery={searchQuery}
                 selectedCategories={selectedCategories}
+                motionFilter={motionFilter}
                 viewMode={viewMode}
-                vehicles={availableVehicles}
+                vehicles={vehicles}
                 filteredVehicles={filteredVehicles}
+                liveStats={liveStats}
                 selectedBus={selectedBus}
                 selectedBusRoute={selectedBusRoute}
                 routeOverlay={routeOverlay}
@@ -664,6 +729,7 @@ export function App() {
                 onSearchChange={setSearchQuery}
                 onToggleCategory={toggleCategory}
                 onClearCategories={() => setSelectedCategories([])}
+                onChangeMotionFilter={setMotionFilter}
                 onToggleViewMode={() => setViewMode((prev) => (prev === '2d' ? '3d' : '2d'))}
                 onSelectBus={handleSelectBus}
                 onSelectBusById={handleSelectBusById}
@@ -841,6 +907,19 @@ export function App() {
           onSelectTab={(tab) => {
             setCoach3DOpen(false);
             setActiveTab(tab);
+            const targetPath =
+              tab === 'radar'
+                ? '/live'
+                : tab === 'explorer'
+                  ? '/explorer'
+                  : tab === 'nearby'
+                    ? '/nearby'
+                    : tab === 'saved'
+                      ? '/saved'
+                      : '/';
+            if (window.location.pathname !== targetPath) {
+              window.history.pushState(null, '', targetPath);
+            }
           }}
           onToggleLanguage={toggleLanguage}
           onToggleTheme={toggleTheme}
@@ -875,6 +954,7 @@ export function App() {
               theme={theme}
               viewMode={viewMode}
               vehicles={availableVehicles}
+              savedItems={savedItems}
               selectedBus={selectedBus}
               selectedBusRoute={selectedBusRoute}
               delayPrediction={delayPrediction}
@@ -906,6 +986,7 @@ export function App() {
               onOpen3DCoach={() => setCoach3DOpen(true)}
               onViewJourneyRoute={(tripId, routeId) => void handleViewJourneyRoute(tripId, routeId)}
               onTrackLiveJourneyBus={handleTrackLiveJourneyBus}
+              onSelectSavedItem={handleSelectSavedItem}
             />
           ) : activeTab === 'radar' ? (
             <LiveRadarPage
@@ -914,8 +995,9 @@ export function App() {
               viewMode={viewMode}
               connectionState={connectionState}
               searchQuery={searchQuery}
-              vehicles={availableVehicles}
+              vehicles={vehicles}
               filteredVehicles={filteredVehicles}
+              liveStats={liveStats}
               selectedBus={selectedBus}
               selectedBusRoute={selectedBusRoute}
               delayPrediction={delayPrediction}
@@ -923,6 +1005,7 @@ export function App() {
               routeFitToken={routeFitToken}
               selectedCategories={selectedCategories}
               freshnessFilter={freshnessFilter}
+              motionFilter={motionFilter}
               isFollowing={isFollowing}
               isSaved={isSelectedBusSaved}
               usingCachedSnapshot={usingCachedSnapshot}
@@ -934,6 +1017,7 @@ export function App() {
               onToggleCategory={toggleCategory}
               onClearCategories={() => setSelectedCategories([])}
               onChangeFreshness={setFreshnessFilter}
+              onChangeMotionFilter={setMotionFilter}
               onClearAllFilters={clearAllFilters}
               onSelectBus={handleSelectBus}
               onSelectBusById={handleSelectBusById}

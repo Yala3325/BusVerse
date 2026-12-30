@@ -28,8 +28,7 @@ import {
   AP_MAX_BOUNDS,
   AP_MAX_ZOOM,
   AP_MIN_ZOOM,
-  FALLBACK_MAP_STYLE,
-  MAP_STYLES,
+  getOrderedMapStyles,
 } from '@/utils/mapConfig';
 import { computeRouteArcLengths, haversineMeters, splitRouteAtDistance } from '@/utils/roadMatch';
 import {
@@ -633,9 +632,16 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       isInterpolated: false,
       isRoadMatched: false,
     });
-    const usedFallbackStyleRef = useRef(false);
+    const styleIndexRef = useRef(0);
+    const tileFailureCountRef = useRef(0);
     const cameraBusyUntilRef = useRef(0);
     const lastFittedTokenRef = useRef(0);
+    const savedCameraRef = useRef<{
+      center: [number, number];
+      zoom: number;
+      bearing: number;
+      pitch: number;
+    } | null>(null);
 
     const [activeRangeCenter, setActiveRangeCenter] = useState<[number, number]>(() => {
       if (rangeCenter) return [rangeCenter.longitude, rangeCenter.latitude];
@@ -751,31 +757,100 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
 
       setIsLoading(true);
       setMapError(null);
-      usedFallbackStyleRef.current = false;
+      const styleChain = getOrderedMapStyles(initialThemeRef.current);
+      styleIndexRef.current = 0;
+      tileFailureCountRef.current = 0;
+
+      const hasWebGl = (() => {
+        try {
+          const testCanvas = document.createElement('canvas');
+          return Boolean(
+            typeof window !== 'undefined' &&
+              window.WebGLRenderingContext &&
+              (testCanvas.getContext('webgl2') ||
+                testCanvas.getContext('webgl') ||
+                testCanvas.getContext('experimental-webgl')),
+          );
+        } catch {
+          return false;
+        }
+      })();
+
+      if (!hasWebGl) {
+        setIsLoading(false);
+        setMapError(t(languageRef.current, 'friendlyMapUnavailable'));
+        return;
+      }
+
+      const initCenter = savedCameraRef.current?.center ?? activeRangeCenter;
+      const initZoom =
+        savedCameraRef.current?.zoom ?? (endpointMarkers || routeOverlay ? AP_DEFAULT_ZOOM : 10.6);
+      const initBearing = savedCameraRef.current?.bearing ?? 0;
+      const initPitch = savedCameraRef.current?.pitch ?? (viewMode === '3d' ? 52 : 0);
 
       let map: maplibregl.Map;
       try {
         map = new maplibregl.Map({
           fadeDuration: 0,
           container,
-          style: MAP_STYLES[initialThemeRef.current],
-          center: activeRangeCenter,
-          zoom: endpointMarkers || routeOverlay ? AP_DEFAULT_ZOOM : 10.6,
+          style: styleChain[0],
+          center: initCenter,
+          zoom: initZoom,
+          bearing: initBearing,
           minZoom: AP_MIN_ZOOM,
           maxZoom: AP_MAX_ZOOM,
           maxBounds: AP_MAX_BOUNDS,
-          pitch: viewMode === '3d' ? 52 : 0,
+          pitch: initPitch,
           attributionControl: false,
         });
       } catch {
         setIsLoading(false);
-        setMapError(t(languageRef.current, 'mapLoadError'));
+        setMapError(t(languageRef.current, 'friendlyMapUnavailable'));
         return;
       }
 
       mapRef.current = map;
+      let loadCompleted = false;
+      let fallbackTimerId: number | null = null;
+
+      const clearLoadTimeout = () => {
+        if (loadCompleted) return;
+      };
+      let initTimeoutId: number | null = window.setTimeout(() => {
+        if (loadCompleted) return;
+        advanceToFallbackStyle('init_timeout');
+      }, 11_000);
+
+      const advanceToFallbackStyle = (_reason: string) => {
+        if (fallbackTimerId !== null) {
+          window.clearTimeout(fallbackTimerId);
+          fallbackTimerId = null;
+        }
+        const nextIdx = styleIndexRef.current + 1;
+        if (nextIdx >= styleChain.length) {
+          setIsLoading(false);
+          setMapError(t(languageRef.current, 'friendlyMapUnavailable'));
+          return;
+        }
+        const delayMs = Math.min(2500, 350 * Math.pow(2, styleIndexRef.current));
+        styleIndexRef.current = nextIdx;
+        tileFailureCountRef.current = 0;
+        fallbackTimerId = window.setTimeout(() => {
+          if (mapRef.current !== map) return;
+          try {
+            map.setStyle(styleChain[nextIdx]);
+          } catch {
+            advanceToFallbackStyle('set_style_exception');
+          }
+        }, delayMs);
+      };
 
       const handleLoad = () => {
+        loadCompleted = true;
+        if (initTimeoutId !== null) {
+          window.clearTimeout(initTimeoutId);
+          initTimeoutId = null;
+        }
         setIsLoading(false);
         setMapError(null);
         attachBusLayers(
@@ -803,6 +878,12 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       const handleMoveEnd = () => {
         setViewportMoveToken((n) => n + 1);
         const c = map.getCenter();
+        savedCameraRef.current = {
+          center: [c.lng, c.lat],
+          zoom: map.getZoom(),
+          bearing: map.getBearing(),
+          pitch: map.getPitch(),
+        };
         setActiveRangeCenter((prev) => {
           const moved = haversineMeters(prev[0], prev[1], c.lng, c.lat);
           const threshold = isFollowingRef.current ? 2000 : 500;
@@ -816,25 +897,38 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
 
       const handleError = (event: { error?: unknown }) => {
         const err = event?.error as { name?: string; status?: number; message?: string } | undefined;
-        // Ignore aborted tile requests during zoom/pan or benign non-fatal expression warnings.
+        // Ignore aborted tile requests during zoom/pan or benign non-fatal warnings.
         if (!err || err.name === 'AbortError' || err.message?.includes('abort')) {
           return;
         }
-        if (typeof err.status === 'number' && err.status >= 400 && !map.loaded()) {
-          if (!usedFallbackStyleRef.current) {
-            usedFallbackStyleRef.current = true;
-            map.setStyle(FALLBACK_MAP_STYLE);
-            return;
-          }
-          setIsLoading(false);
-          setMapError(t(languageRef.current, 'mapLoadError'));
+        const status = typeof err.status === 'number' ? err.status : null;
+        const isHttpFailure =
+          status !== null && [400, 401, 403, 404, 429, 500, 502, 503].includes(status);
+        const isNetworkOrStyleErr =
+          status === null &&
+          Boolean(
+            err.message &&
+              /failed to fetch|network|cors|style|load|tile|ajax|timeout/i.test(err.message),
+          );
+
+        if ((isHttpFailure || isNetworkOrStyleErr) && (!loadCompleted || tileFailureCountRef.current >= 3)) {
+          advanceToFallbackStyle(status ? `http_${status}` : 'network_error');
+          return;
+        }
+        if (isHttpFailure || isNetworkOrStyleErr) {
+          tileFailureCountRef.current += 1;
         }
       };
 
       map.on('load', handleLoad);
       map.on('style.load', handleStyleLoad);
       map.on('styleimagemissing', (e) => {
-        if (e.id && !map.hasImage(e.id)) {
+        if (!e.id) return;
+        // Never poison custom miniature bus SVGs or arrows with 1x1 blank placeholders while SVG icons finish loading.
+        if (e.id.startsWith('bus-svg-') || e.id.startsWith('busverse-')) {
+          return;
+        }
+        if (!map.hasImage(e.id)) {
           map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
         }
       });
@@ -842,6 +936,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       map.on('moveend', handleMoveEnd);
       map.on('dragstart', () => onStopFollowingRef.current());
       map.on('error', handleError);
+      void clearLoadTimeout;
 
       const handleClusterClick = async (event: maplibregl.MapMouseEvent) => {
         const features = map.queryRenderedFeatures(event.point, { layers: ['bus-clusters'] });
@@ -890,11 +985,27 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       const handleOrientationResize = () => {
         window.setTimeout(() => map.resize(), 120);
       };
+      const handleVisibilityRestore = () => {
+        if (document.visibilityState === 'visible') {
+          window.setTimeout(() => map.resize(), 80);
+        }
+      };
+      const handleOnlineRecovery = () => {
+        if (!loadCompleted) {
+          setReloadToken((n) => n + 1);
+        }
+      };
       window.addEventListener('orientationchange', handleOrientationResize);
+      document.addEventListener('visibilitychange', handleVisibilityRestore);
+      window.addEventListener('online', handleOnlineRecovery);
 
       return () => {
+        if (initTimeoutId !== null) window.clearTimeout(initTimeoutId);
+        if (fallbackTimerId !== null) window.clearTimeout(fallbackTimerId);
         resizeObserver.disconnect();
         window.removeEventListener('orientationchange', handleOrientationResize);
+        document.removeEventListener('visibilitychange', handleVisibilityRestore);
+        window.removeEventListener('online', handleOnlineRecovery);
         userMarkerRef.current?.remove();
         userMarkerRef.current = null;
         selectedMarkerRef.current?.remove();
@@ -1078,10 +1189,12 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
             !map.isZooming()
           ) {
             const { longitude, latitude, bearing } = frame.selectedPosition;
-            const pad =
-              bottomPaddingRef.current > 0
-                ? { top: 0, right: 0, bottom: bottomPaddingRef.current, left: 0 }
-                : undefined;
+            const pad = {
+              top: 0,
+              right: 0,
+              bottom: Math.max(0, bottomPaddingRef.current),
+              left: 0,
+            };
             if (viewModeRef.current === '3d' && bearing !== null) {
               map.jumpTo({ center: [longitude, latitude], bearing, padding: pad });
             } else {
@@ -1131,10 +1244,12 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
           performance.now() > cameraBusyUntilRef.current &&
           !map.isZooming()
         ) {
-          const pad =
-            bottomPaddingRef.current > 0
-              ? { top: 0, right: 0, bottom: bottomPaddingRef.current, left: 0 }
-              : undefined;
+          const pad = {
+            top: 0,
+            right: 0,
+            bottom: Math.max(0, bottomPaddingRef.current),
+            left: 0,
+          };
           if (viewModeRef.current === '3d' && pos.bearing !== null) {
             map.jumpTo({ center: [pos.longitude, pos.latitude], bearing: pos.bearing, padding: pad });
           } else {
@@ -1261,10 +1376,12 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       const target = vehicles.find((bus) => bus.vehicleId === selectedVehicleId);
       if (!target || target.latitude === null || target.longitude === null) return;
       cameraBusyUntilRef.current = performance.now() + 550;
-      const pad =
-        bottomPaddingRef.current > 0
-          ? { top: 0, right: 0, bottom: bottomPaddingRef.current, left: 0 }
-          : undefined;
+      const pad = {
+        top: 0,
+        right: 0,
+        bottom: Math.max(0, bottomPaddingRef.current),
+        left: 0,
+      };
       mapRef.current?.easeTo({
         center: [target.longitude, target.latitude],
         zoom: Math.max(mapRef.current.getZoom(), 14),
@@ -1336,8 +1453,10 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       const map = mapRef.current;
       if (!map || initialThemeRef.current === theme) return;
       initialThemeRef.current = theme;
-      usedFallbackStyleRef.current = false;
-      map.setStyle(MAP_STYLES[theme]);
+      const chain = getOrderedMapStyles(theme);
+      styleIndexRef.current = 0;
+      tileFailureCountRef.current = 0;
+      map.setStyle(chain[0]);
     }, [theme]);
 
     useEffect(() => {

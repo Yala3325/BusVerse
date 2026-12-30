@@ -124,9 +124,14 @@ export interface VehiclesPayload {
 
 export interface SavedItem {
   id: string;
-  kind: 'route' | 'bus';
+  kind: 'route' | 'bus' | 'journey';
   label: string;
   subtitle: string;
+  fromStopId?: string | null;
+  toStopId?: string | null;
+  fromName?: string | null;
+  toName?: string | null;
+  category?: BusCategory | null;
   savedAt: string;
 }
 

@@ -1,5 +1,6 @@
 import {
   ArrowUpDown,
+  Bookmark,
   Calendar,
   ChevronDown,
   ChevronRight,
@@ -12,14 +13,20 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CountrysideHero } from '@/components/CountrysideHero';
 import {
   getAsiaKolkataTodayIso,
   getAsiaKolkataTomorrowIso,
 } from '@/hooks/useMobileRouter';
 import { fetchNearbyStops, searchStops } from '@/services/journeyApi';
-import type { Language, RecentJourneySearch, StopSummary } from '@/types/transit';
+import type {
+  Language,
+  RecentJourneySearch,
+  SavedItem,
+  StopSummary,
+  VehicleObservation,
+} from '@/types/transit';
 import { t } from '@/utils/i18n';
 
 export interface MobileSearchDraft {
@@ -35,7 +42,11 @@ interface MobileJourneySearchPageProps {
   draft: MobileSearchDraft;
   recentJourneys: RecentJourneySearch[];
   recentStops: StopSummary[];
+  savedItems?: SavedItem[];
+  vehicles?: VehicleObservation[];
   onUpdateDraft: (next: MobileSearchDraft) => void;
+  onRemoveSavedItem?: (id: string) => void;
+  onSelectSavedItem?: (item: SavedItem) => void;
   onSubmitSearch: (resolved: MobileSearchDraft) => void;
   onSelectRecentJourney: (entry: RecentJourneySearch) => void;
   onDeleteRecentJourney: (fromQuery: string, toQuery: string) => void;
@@ -100,7 +111,11 @@ export function MobileJourneySearchPage({
   draft,
   recentJourneys,
   recentStops,
+  savedItems = [],
+  vehicles = [],
   onUpdateDraft,
+  onRemoveSavedItem,
+  onSelectSavedItem,
   onSubmitSearch,
   onSelectRecentJourney,
   onDeleteRecentJourney,
@@ -262,6 +277,12 @@ export function MobileJourneySearchPage({
       setSubmitting(false);
     }
   };
+
+  const vehicleLookup = useMemo(() => {
+    const map = new Map<string, VehicleObservation>();
+    for (const v of vehicles) map.set(v.vehicleId, v);
+    return map;
+  }, [vehicles]);
 
   const canSearch = Boolean(draft.fromQuery.trim() && draft.toQuery.trim() && !isSameOriginAndDest);
   const activeDate = draft.journeyDate || todayIso;
@@ -582,6 +603,64 @@ export function MobileJourneySearchPage({
             <ChevronRight className="h-4 w-4 shrink-0 text-[#65564F]" aria-hidden="true" />
           </button>
         </div>
+
+        {/* Favourite Routes & Saved Buses — Stored Locally Without Login */}
+        {savedItems.length > 0 && (
+          <section aria-label={t(language, 'navSaved')} className="space-y-2.5">
+            <h2 className="font-serif text-[clamp(18px,4.8vw,22px)] font-bold text-[#41091B]">
+              {t(language, 'navSaved')}
+            </h2>
+            <ul className="space-y-2.5">
+              {savedItems.slice(0, 5).map((item) => {
+                const revalidatedBus =
+                  item.kind === 'bus' && item.id.startsWith('bus:')
+                    ? vehicleLookup.get(item.id.slice(4)) ?? null
+                    : null;
+                return (
+                  <li
+                    key={item.id}
+                    className="flex items-center justify-between gap-1.5 rounded-[16px] border border-[#E9DAC8] bg-[#FFFAF3] p-2.5 pl-3.5 shadow-sm"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectSavedItem?.(item)}
+                      className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 text-left"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <Bookmark
+                          className="h-4 w-4 shrink-0 text-[#B83208]"
+                          fill="currentColor"
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <span className="block truncate text-[14px] sm:text-[15px] font-bold text-[#360B19]">
+                            {item.label}
+                          </span>
+                          <span className="block truncate text-[12px] text-[#65564F]">
+                            {revalidatedBus
+                              ? `${revalidatedBus.freshness === 'fresh' ? t(language, 'freshLabel') : t(language, 'feedLastKnown')}${revalidatedBus.speedKmh !== null ? ` · ${Math.round(revalidatedBus.speedKmh)} km/h` : ''}`
+                              : item.subtitle}
+                          </span>
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[#B83208]" aria-hidden="true" />
+                    </button>
+                    {onRemoveSavedItem && (
+                      <button
+                        type="button"
+                        aria-label={`${t(language, 'removeSaved')} ${item.label}`}
+                        onClick={() => onRemoveSavedItem(item.id)}
+                        className="flex h-11 w-10 shrink-0 items-center justify-center rounded-lg text-[#65564F] hover:bg-red-50 hover:text-[#DC2626]"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
         {/* Recent Journeys — Dark Maroon Serif Heading */}
         {recentJourneys.length > 0 && (

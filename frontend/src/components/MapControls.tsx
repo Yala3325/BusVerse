@@ -1,4 +1,4 @@
-import { LocateFixed, Minus, Plus, RotateCcw } from 'lucide-react';
+import { Crosshair, LocateFixed, Minus, Navigation, Plus, RotateCcw } from 'lucide-react';
 import type { Language, ViewMode } from '@/types/transit';
 import { t } from '@/utils/i18n';
 
@@ -8,6 +8,10 @@ interface MapControlsProps {
   showViewToggle?: boolean;
   showReset?: boolean;
   touchLarge?: boolean;
+  hasSelectedBus?: boolean;
+  isFollowing?: boolean;
+  onToggleFollow?: () => void;
+  onRecenterBus?: () => void;
   onToggleViewMode: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -16,7 +20,8 @@ interface MapControlsProps {
 }
 
 /**
- * Compact warm-cream floating map controls keeping >=44px touch targets above the bottom sheet.
+ * Compact warm-cream floating map controls keeping >=44px touch targets above the bottom sheet:
+ * My location, Recenter selected bus, Zoom in/out, Follow Bus, and 2D/3D toggle.
  */
 export function MapControls({
   language,
@@ -24,6 +29,10 @@ export function MapControls({
   showViewToggle = true,
   showReset = true,
   touchLarge = false,
+  hasSelectedBus = false,
+  isFollowing = false,
+  onToggleFollow,
+  onRecenterBus,
   onToggleViewMode,
   onZoomIn,
   onZoomOut,
@@ -106,6 +115,35 @@ export function MapControls({
           className={buttonBase}
         >
           <RotateCcw className="h-4 w-4" aria-hidden="true" />
+        </button>
+      )}
+
+      {hasSelectedBus && onRecenterBus && (
+        <button
+          type="button"
+          onClick={onRecenterBus}
+          aria-label={language === 'te' ? 'బస్సుపైకి రీసెంటర్' : 'Recenter selected bus'}
+          title={language === 'te' ? 'బస్సుపైకి రీసెంటర్' : 'Recenter selected bus'}
+          className={buttonBase}
+        >
+          <Crosshair className="h-4 w-4 text-[#B83208]" aria-hidden="true" />
+        </button>
+      )}
+
+      {hasSelectedBus && onToggleFollow && (
+        <button
+          type="button"
+          onClick={onToggleFollow}
+          aria-pressed={isFollowing}
+          aria-label={isFollowing ? t(language, 'followingBus') : t(language, 'followBus')}
+          title={isFollowing ? t(language, 'followingBus') : t(language, 'followBus')}
+          className={`flex ${sizeCls} items-center justify-center rounded-[14px] border shadow-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83208] ${
+            isFollowing
+              ? 'border-[#B83208] bg-[#B83208] text-white'
+              : 'border-[#E9DAC8] bg-[#FFFAF3] text-[#41091B] hover:border-[#B83208] hover:text-[#B83208]'
+          }`}
+        >
+          <Navigation className="h-4 w-4" aria-hidden="true" />
         </button>
       )}
     </div>

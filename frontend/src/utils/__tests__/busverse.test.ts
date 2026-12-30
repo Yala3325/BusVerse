@@ -39,6 +39,10 @@ import {
   filterVehiclesWithinRange,
   isAvailableVehicle,
 } from '@/utils/vehicleFilters';
+import { getOrderedMapStyles } from '@/utils/mapConfig';
+import { computeVerifiedArrivalCountdown } from '@/utils/arrivalCountdown';
+import { calculateLiveStatistics, normalizeSpeedKmh, parseGpsTimestampMs } from '@/utils/vehicleStats';
+import { NormalizedVehicleStore } from '@/utils/vehicleStore';
 import { fetchJourneySearch } from '@/services/journeyApi';
 import {
   animateVehicle,
@@ -645,5 +649,272 @@ describe('Sanchari Yatra core frontend utilities', () => {
     const svg = buildTopViewBusSvg(BUS_LIVERY_SPECS.indra);
     expect(svg).toContain('<svg');
     expect(svg).toContain('#00C6D7');
+  });
+
+  it('PHASE 18 TEST 1 — computes exact Fresh GPS counts without combining Delayed records', () => {
+    const nowMs = Date.UTC(2026, 11, 30, 10, 0, 0);
+    const makeList = (count: number, prefix: string, ageSec: number | null, validCoords = true): VehicleObservation[] =>
+      Array.from({ length: count }, (_, i) => ({
+        ...SAMPLE_VEHICLES[0],
+        vehicleId: `${prefix}_${i}`,
+        latitude: validCoords ? 16.5 + (i % 10) * 0.001 : null,
+        longitude: validCoords ? 80.6 + (i % 10) * 0.001 : null,
+        speedKmh: i % 3 === 0 ? null : i % 2 === 0 ? 35 : 0,
+        observedAt: ageSec !== null ? new Date(nowMs - ageSec * 1000).toISOString() : null,
+        freshness: 'fresh',
+      }));
+
+    const fixture = [
+      ...makeList(3968, 'fresh', 25, true),
+      ...makeList(1815, 'delayed', 240, true),
+      ...makeList(370, 'unavail', null, false),
+    ];
+
+    const stats = calculateLiveStatistics(fixture, { nowMs });
+    expect(stats.freshGPS).toBe(3968);
+    expect(stats.delayedGPS).toBe(1815);
+    expect(stats.unavailableGPS).toBe(370);
+    expect(stats.totalEvaluatedVehicles).toBe(3968 + 1815 + 370);
+    expect(stats.movingVehicles + stats.stationaryVehicles + stats.unknownMotion).toBe(stats.freshGPS);
+
+    // Unix seconds, milliseconds, and ISO timestamps parse accurately
+    expect(parseGpsTimestampMs(1798623322)).toBe(1798623322 * 1000);
+    expect(parseGpsTimestampMs(1798623322000)).toBe(1798623322000);
+    expect(parseGpsTimestampMs('2026-12-30T10:00:00Z')).toBe(Date.UTC(2026, 11, 30, 10, 0, 0));
+  });
+
+  it('PHASE 18 TEST 2 — classifies moving, stationary, unknown motion, jitter, and deduplication', () => {
+    const nowMs = Date.UTC(2026, 11, 30, 10, 0, 0);
+    const freshIso = new Date(nowMs - 20_000).toISOString();
+
+    const movingFixture: VehicleObservation[] = Array.from({ length: 60 }, (_, i) => ({
+      ...SAMPLE_VEHICLES[0],
+      vehicleId: `m_${i}`,
+      speedKmh: 28,
+      observedAt: freshIso,
+    }));
+    const stationaryFixture: VehicleObservation[] = Array.from({ length: 30 }, (_, i) => ({
+      ...SAMPLE_VEHICLES[0],
+      vehicleId: `s_${i}`,
+      speedKmh: 0,
+      observedAt: freshIso,
+    }));
+    const unknownFixture: VehicleObservation[] = Array.from({ length: 10 }, (_, i) => ({
+      ...SAMPLE_VEHICLES[0],
+      vehicleId: `u_${i}`,
+      speedKmh: null,
+      observedAt: freshIso,
+    }));
+
+    // Include duplicate record and jittered history check via store
+    const dupRecord: VehicleObservation = { ...movingFixture[0], observedAt: new Date(nowMs - 50_000).toISOString(), speedKmh: 0 };
+    const stats = calculateLiveStatistics([...movingFixture, ...stationaryFixture, ...unknownFixture, dupRecord], { nowMs });
+
+    expect(stats.movingVehicles).toBe(60);
+    expect(stats.stationaryVehicles).toBe(30);
+    expect(stats.unknownMotion).toBe(10);
+    expect(stats.freshGPS).toBe(100);
+    expect(normalizeSpeedKmh(10, 'mps')).toBe(36);
+    expect(normalizeSpeedKmh(null)).toBeNull();
+
+    // Consecutive 6m GPS jitter over 20s must NOT trigger false moving status when speed is null
+    const store = new NormalizedVehicleStore();
+    store.ingest([{ ...SAMPLE_VEHICLES[0], vehicleId: 'jitter_1', latitude: 16.5, longitude: 80.6, speedKmh: null, observedAt: new Date(nowMs - 60_000).toISOString() }], { nowMs });
+    const afterJitter = store.ingest([{ ...SAMPLE_VEHICLES[0], vehicleId: 'jitter_1', latitude: 16.50004, longitude: 80.60004, speedKmh: null, observedAt: new Date(nowMs - 5_000).toISOString() }], { nowMs });
+    expect(afterJitter[0].motionStatus).toBe('stationary');
+  });
+
+  it('PHASE 18 TEST 3 — provides multi-provider tile fallbacks including inline OSM raster style', () => {
+    const lightStyles = getOrderedMapStyles('light');
+    expect(lightStyles.length).toBeGreaterThanOrEqual(3);
+    const rasterFallback = lightStyles[lightStyles.length - 1];
+    expect(typeof rasterFallback).toBe('object');
+    if (typeof rasterFallback === 'object') {
+      expect(rasterFallback.sources['osm-raster']).toBeDefined();
+    }
+    const darkStyles = getOrderedMapStyles('dark');
+    expect(darkStyles.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('PHASE 18 TEST 4 — enforces centralized vehicle store consistency and monotonic GPS timestamps', () => {
+    const tNewMs = Date.UTC(2026, 11, 30, 10, 10, 0);
+    const tOldMs = tNewMs - 180_000;
+    const store = new NormalizedVehicleStore();
+
+    store.ingest(
+      [
+        {
+          ...SAMPLE_VEHICLES[0],
+          vehicleId: 'AP03Z0355',
+          registrationNumber: 'AP03Z0355',
+          serviceNumber: 'CDP5/2',
+          tripId: 'CDP5_2_KALYANDURGAM',
+          routeId: 'cdp-kld',
+          startDate: '20261230',
+          routeOrigin: 'KADAPA',
+          routeDestination: 'KALYANDURGAM',
+          speedKmh: 38,
+          observedAt: new Date(tNewMs - 15_000).toISOString(),
+        },
+      ],
+      { nowMs: tNewMs },
+    );
+
+    // Out-of-order older GPS snapshot (31 km/h at tOldMs without route strings) must NOT downgrade newer 38 km/h telemetry
+    const afterStalePoll = store.ingest(
+      [
+        {
+          ...SAMPLE_VEHICLES[0],
+          vehicleId: 'AP03Z0355',
+          registrationNumber: 'AP03Z0355',
+          serviceNumber: 'CDP5/2',
+          tripId: 'CDP5_2_KALYANDURGAM',
+          routeOrigin: null,
+          routeDestination: null,
+          speedKmh: 31,
+          observedAt: new Date(tOldMs).toISOString(),
+        },
+      ],
+      { nowMs: tNewMs },
+    );
+
+    expect(afterStalePoll[0].speedKmh).toBe(38);
+    expect(afterStalePoll[0].source).toBe('KADAPA');
+    expect(afterStalePoll[0].destination).toBe('KALYANDURGAM');
+    expect(afterStalePoll[0].gpsStatus).toBe('fresh');
+
+    // Service-number-only lookup does NOT return unrelated vehicles when tripId mismatches
+    expect(store.findVerified({ tripId: 'UNRELATED_TRIP', serviceDate: '20261230' })).toBeNull();
+    expect(store.findVerified({ tripId: 'CDP5_2_KALYANDURGAM', serviceDate: '20261230' })?.vehicleId).toBe('AP03Z0355');
+  });
+
+  it('PHASE 18 TEST 5 — separates 2 Direct and 10 Connecting journeys cleanly and gates live ETA by GPS freshness', async () => {
+    const directMock = [1, 2].map((n) => ({
+      kind: 'direct',
+      totalDurationMinutes: 300,
+      transferWaitMinutes: null,
+      availabilityStatus: 'SCHEDULED',
+      legs: [
+        {
+          mode: 'bus',
+          routeId: `r${n}`,
+          shortName: `CDP${n}`,
+          longName: 'Kadapa - Kalyandurgam',
+          tripId: `T_DIR_${n}`,
+          fromStopId: '6021',
+          fromStopName: 'Kadapa',
+          toStopId: '6361',
+          toStopName: 'Kalyandurgam',
+          departureTime: `0${n + 7}:00:00`,
+          arrivalTime: `${n + 12}:00:00`,
+          durationMinutes: 300,
+          stopCount: 10,
+        },
+      ],
+      scheduleSource: 'official_schedule',
+    }));
+    const transferMock = Array.from({ length: 10 }, (_, i) => ({
+      kind: 'transfer',
+      totalDurationMinutes: 420 + i * 10,
+      transferWaitMinutes: 25,
+      availabilityStatus: 'SCHEDULED_UNCONFIRMED',
+      legs: [
+        {
+          mode: 'bus',
+          routeId: `rt${i}a`,
+          shortName: `L${i}A`,
+          longName: 'Leg 1',
+          tripId: `T_TR_${i}a`,
+          fromStopId: '6021',
+          fromStopName: 'Kadapa',
+          toStopId: '9001',
+          toStopName: 'Anantapur',
+          departureTime: '09:00:00',
+          arrivalTime: '12:00:00',
+          durationMinutes: 180,
+          stopCount: 5,
+        },
+        {
+          mode: 'bus',
+          routeId: `rt${i}b`,
+          shortName: `L${i}B`,
+          longName: 'Leg 2',
+          tripId: `T_TR_${i}b`,
+          fromStopId: '9001',
+          fromStopName: 'Anantapur',
+          toStopId: '6361',
+          toStopName: 'Kalyandurgam',
+          departureTime: '12:25:00',
+          arrivalTime: '14:00:00',
+          durationMinutes: 95,
+          stopCount: 4,
+        },
+      ],
+      scheduleSource: 'official_schedule',
+    }));
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            journeyDate: '2026-12-30',
+            searchTimeIst: '08:00:00',
+            calendarReliability: 'single_daily_unconfirmed',
+            directOptions: directMock,
+            transferOptions: transferMock,
+            counts: {
+              liveApproachingCount: 0,
+              upcomingScheduledCount: 2,
+              unconfirmedTimetableCount: 0,
+              connectingCount: 10,
+              directTotalCount: 2,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    const result = await fetchJourneySearch('6021', '6361', 'Kadapa', 'Kalyandurgam', '2026-12-30');
+    expect(result.directOptions).toHaveLength(2);
+    expect(result.transferOptions).toHaveLength(10);
+    expect(result.counts.directTotalCount).toBe(2);
+    expect(result.counts.connectingCount).toBe(10);
+    vi.unstubAllGlobals();
+
+    // Live arrival countdown stops presenting live ETA when supporting GPS turns stale
+    const nowMs = Date.UTC(2026, 11, 30, 10, 0, 0);
+    const liveCountdown = computeVerifiedArrivalCountdown(
+      {
+        ...SAMPLE_VEHICLES[0],
+        freshness: 'fresh',
+        observedAt: new Date(nowMs - 18_000).toISOString(),
+        upcomingEtaAt: new Date(nowMs + 12 * 60_000).toISOString(),
+      },
+      null,
+      null,
+      false,
+      'en',
+      nowMs,
+    );
+    expect(liveCountdown.isLiveSupported).toBe(true);
+    expect(liveCountdown.countdownMinutes).toBe(12);
+
+    const staleCountdown = computeVerifiedArrivalCountdown(
+      {
+        ...SAMPLE_VEHICLES[0],
+        freshness: 'stale',
+        observedAt: new Date(nowMs - 300_000).toISOString(),
+        upcomingEtaAt: new Date(nowMs + 12 * 60_000).toISOString(),
+      },
+      null,
+      null,
+      false,
+      'en',
+      nowMs,
+    );
+    expect(staleCountdown.isLiveSupported).toBe(false);
+    expect(staleCountdown.isEstimated).toBe(false);
   });
 });

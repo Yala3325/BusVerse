@@ -5,8 +5,15 @@ import type {
   FeedStatus,
   FrontendErrorKind,
   GpsFreshness,
+  RouteDetail,
   VehicleObservation,
 } from '@/types/transit';
+import {
+  calculateLiveStatistics,
+  type LiveStatistics,
+  type NormalizedVehicleRecord,
+} from '@/utils/vehicleStats';
+import { NormalizedVehicleStore } from '@/utils/vehicleStore';
 
 const DEFAULT_POLL_MS = 28000;
 const MIN_POLL_MS = 20000;
@@ -104,11 +111,16 @@ function computeClientBackoffMs(consecutiveFailures: number, retryAfterSec: numb
  * - Automatically reconnects when internet returns (`online`) or browser tab regains visibility.
  */
 export function useLiveVehicles() {
-  const [vehicles, setVehicles] = useState<VehicleObservation[]>([]);
+  const storeRef = useRef<NormalizedVehicleStore>(new NormalizedVehicleStore());
+  const [vehicles, setVehicles] = useState<NormalizedVehicleRecord[]>([]);
+  const [liveStats, setLiveStats] = useState<LiveStatistics>(() =>
+    calculateLiveStatistics([]),
+  );
   const [feedStatus, setFeedStatus] = useState<FeedStatus | null>(null);
   const [connectionState, setConnectionState] = useState<FeedConnectionState>('loading');
   const [frontendErrorKind, setFrontendErrorKind] = useState<FrontendErrorKind | null>(null);
   const [nextReconnectInSec, setNextReconnectInSec] = useState<number | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const inflightRef = useRef<boolean>(false);
@@ -116,7 +128,7 @@ export function useLiveVehicles() {
   const hasConnectedOnceRef = useRef<boolean>(false);
   const consecutiveFailuresRef = useRef(0);
   const lastValidRef = useRef<{
-    vehicles: VehicleObservation[];
+    vehicles: NormalizedVehicleRecord[];
     status: FeedStatus;
     storedAtMs: number;
   } | null>(null);
@@ -152,6 +164,7 @@ export function useLiveVehicles() {
       const controller = new AbortController();
       abortRef.current = controller;
       inflightRef.current = true;
+      setIsRefreshing(true);
 
       if (hasConnectedOnceRef.current && lastValidRef.current !== null) {
         setConnectionState((prev) => (prev === 'online' ? prev : 'reconnecting'));
@@ -159,7 +172,11 @@ export function useLiveVehicles() {
 
       const result = await fetchLiveVehicles(controller.signal);
       inflightRef.current = false;
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        setIsRefreshing(false);
+        return;
+      }
+      setIsRefreshing(false);
 
       const nowMs = Date.now();
       const normalPollMs = getPollIntervalMs();
@@ -171,27 +188,44 @@ export function useLiveVehicles() {
         const { payload } = result;
 
         if (payload.vehicles.length > 0) {
+          const normalized = storeRef.current.ingest(payload.vehicles, {
+            nowMs,
+            lastFeedUpdate: payload.status.latestFixAt ?? payload.status.lastSuccessAt,
+            lastSuccessfulFetch: payload.status.fetchedAt ?? new Date(nowMs).toISOString(),
+          });
+          const computedStats = storeRef.current.getStatistics(normalized, nowMs);
+          const reconciledStatus: FeedStatus = {
+            ...payload.status,
+            reportedVehicleCount: computedStats.totalEvaluatedVehicles,
+            freshVehicleCount: computedStats.freshGPS,
+            staleVehicleCount: computedStats.delayedGPS,
+            unavailableVehicleCount: computedStats.unavailableGPS,
+          };
+
           if (payload.status.usingCachedSnapshot || payload.status.state === 'degraded') {
             setConnectionState('degraded');
           } else {
             lastValidRef.current = {
-              vehicles: payload.vehicles,
-              status: payload.status,
+              vehicles: normalized,
+              status: reconciledStatus,
               storedAtMs: nowMs,
             };
             setConnectionState('online');
           }
-          setVehicles(payload.vehicles);
-          setFeedStatus(payload.status);
-          setNextReconnectInSec(payload.status.retryInSeconds ?? null);
+          setVehicles(normalized);
+          setLiveStats(computedStats);
+          setFeedStatus(reconciledStatus);
+          setNextReconnectInSec(reconciledStatus.retryInSeconds ?? null);
           scheduleNextPoll(normalPollMs, () => void loadSnapshot(false));
           return;
         }
 
         const saved = lastValidRef.current;
         if (saved && nowMs - saved.storedAtMs <= MAX_CLIENT_PRESERVATION_MS) {
-          const reeval = reevaluateSnapshotFreshness(saved.vehicles, nowMs);
-          setVehicles(reeval.vehicles);
+          const reevalList = storeRef.current.reevaluateAll(nowMs);
+          const computedStats = storeRef.current.getStatistics(reevalList, nowMs);
+          setVehicles(reevalList);
+          setLiveStats(computedStats);
           setConnectionState('degraded');
           setFeedStatus({
             ...payload.status,
@@ -199,18 +233,20 @@ export function useLiveVehicles() {
             activeSource: 'cache',
             usingCachedSnapshot: true,
             lastSuccessAt: saved.status.lastSuccessAt,
-            reportedVehicleCount: reeval.vehicles.length,
-            freshVehicleCount: reeval.freshCount,
-            staleVehicleCount: reeval.staleCount,
-            unavailableVehicleCount: reeval.unavailableCount,
-            newestFixAgeSeconds: reeval.newestFixAgeSeconds,
+            reportedVehicleCount: computedStats.totalEvaluatedVehicles,
+            freshVehicleCount: computedStats.freshGPS,
+            staleVehicleCount: computedStats.delayedGPS,
+            unavailableVehicleCount: computedStats.unavailableGPS,
+            newestFixAgeSeconds: saved.status.newestFixAgeSeconds,
             message:
               payload.status.message ||
-              'GPS feed temporarily interrupted. Showing last known bus locations.',
+              'Live tracking is temporarily unavailable. Showing the last known position.',
           });
           setNextReconnectInSec(Math.round(normalPollMs / 1000));
         } else {
+          storeRef.current.clear();
           setVehicles([]);
+          setLiveStats(calculateLiveStatistics([], { nowMs }));
           setConnectionState('unavailable');
           setFeedStatus(payload.status);
           setNextReconnectInSec(null);
@@ -231,8 +267,10 @@ export function useLiveVehicles() {
 
       const saved = lastValidRef.current;
       if (saved && nowMs - saved.storedAtMs <= MAX_CLIENT_PRESERVATION_MS) {
-        const reeval = reevaluateSnapshotFreshness(saved.vehicles, nowMs);
-        setVehicles(reeval.vehicles);
+        const reevalList = storeRef.current.reevaluateAll(nowMs);
+        const computedStats = storeRef.current.getStatistics(reevalList, nowMs);
+        setVehicles(reevalList);
+        setLiveStats(computedStats);
         setConnectionState(
           result.retryable && consecutiveFailuresRef.current <= 2 ? 'reconnecting' : 'degraded',
         );
@@ -248,15 +286,16 @@ export function useLiveVehicles() {
           lastErrorCode: result.errorKind,
           lastCheckedAt: new Date(nowMs).toISOString(),
           lastSuccessAt: saved.status.lastSuccessAt,
-          reportedVehicleCount: reeval.vehicles.length,
-          freshVehicleCount: reeval.freshCount,
-          staleVehicleCount: reeval.staleCount,
-          unavailableVehicleCount: reeval.unavailableCount,
-          newestFixAgeSeconds: reeval.newestFixAgeSeconds,
+          reportedVehicleCount: computedStats.totalEvaluatedVehicles,
+          freshVehicleCount: computedStats.freshGPS,
+          staleVehicleCount: computedStats.delayedGPS,
+          unavailableVehicleCount: computedStats.unavailableGPS,
+          newestFixAgeSeconds: saved.status.newestFixAgeSeconds,
           message: result.message,
         });
       } else {
         setVehicles([]);
+        setLiveStats(calculateLiveStatistics([], { nowMs }));
         setConnectionState(
           !hasConnectedOnceRef.current && result.retryable && consecutiveFailuresRef.current === 1
             ? 'reconnecting'
@@ -297,22 +336,24 @@ export function useLiveVehicles() {
     }
     const ticker = window.setInterval(() => {
       const nowMs = Date.now();
-      const reeval = reevaluateSnapshotFreshness(vehicles, nowMs);
-      setVehicles(reeval.vehicles);
+      const reevalList = storeRef.current.reevaluateAll(nowMs);
+      const computedStats = storeRef.current.getStatistics(reevalList, nowMs);
+      setVehicles(reevalList);
+      setLiveStats(computedStats);
       setFeedStatus((prev) =>
         prev
           ? {
               ...prev,
-              freshVehicleCount: reeval.freshCount,
-              staleVehicleCount: reeval.staleCount,
-              unavailableVehicleCount: reeval.unavailableCount,
-              newestFixAgeSeconds: reeval.newestFixAgeSeconds,
+              reportedVehicleCount: computedStats.totalEvaluatedVehicles,
+              freshVehicleCount: computedStats.freshGPS,
+              staleVehicleCount: computedStats.delayedGPS,
+              unavailableVehicleCount: computedStats.unavailableGPS,
             }
           : prev,
       );
     }, 30000);
     return () => window.clearInterval(ticker);
-  }, [connectionState, vehicles]);
+  }, [connectionState, vehicles.length]);
 
   // Initial load + auto-recovery on online / visibility regain
   useEffect(() => {
@@ -362,13 +403,29 @@ export function useLiveVehicles() {
     };
   }, [loadSnapshot, clearScheduledPoll]);
 
+  const hydrateVehicleRoute = useCallback((vehicleId: string, detail: RouteDetail) => {
+    storeRef.current.hydrateFromRouteDetail(vehicleId, detail);
+    const updated = storeRef.current.getAll();
+    setVehicles(updated);
+  }, []);
+
+  const findVerifiedVehicle = useCallback(
+    (identity: { vehicleId?: string | null; tripId?: string | null; serviceDate?: string | null }) =>
+      storeRef.current.findVerified(identity),
+    [],
+  );
+
   return {
     vehicles,
+    liveStats,
     feedStatus,
     connectionState,
     isLoading: connectionState === 'loading',
+    isRefreshing,
     frontendErrorKind,
     nextReconnectInSec,
     refreshNow: () => loadSnapshot(true),
+    hydrateVehicleRoute,
+    findVerifiedVehicle,
   };
 }

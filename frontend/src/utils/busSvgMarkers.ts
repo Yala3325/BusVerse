@@ -271,32 +271,6 @@ export async function registerRealisticBusIcons(map: maplibregl.Map): Promise<vo
   const w = 64;
   const h = 112;
 
-  const tasks: Array<Promise<void>> = Object.values(BUS_LIVERY_SPECS).map(async (spec) => {
-    if (map.hasImage(spec.iconId)) return;
-    try {
-      const staticImg = await loadImageUrl(spec.assetPath, w, h).catch(() =>
-        loadImageUrl(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(buildTopViewBusSvg(spec, w))}`, w, h),
-      );
-      if (!map.hasImage(spec.iconId)) {
-        map.addImage(spec.iconId, staticImg, { pixelRatio: 2 });
-      }
-    } catch {
-      // Ignore hot unmount race conditions.
-    }
-  });
-
-  if (!map.hasImage(BUS_ARROW_ICON_ID)) {
-    tasks.push(
-      loadImageUrl(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(buildRouteArrowSvg())}`, 24, 24)
-        .then((img) => {
-          if (!map.hasImage(BUS_ARROW_ICON_ID)) {
-            map.addImage(BUS_ARROW_ICON_ID, img, { pixelRatio: 2 });
-          }
-        })
-        .catch(() => {}),
-    );
-  }
-
   if (!map.hasImage(BUS_LABEL_BG_ID)) {
     const bgData = buildLabelBgCanvas();
     if (bgData) {
@@ -309,7 +283,41 @@ export async function registerRealisticBusIcons(map: maplibregl.Map): Promise<vo
     }
   }
 
+  const tasks: Array<Promise<void>> = Object.values(BUS_LIVERY_SPECS).map(async (spec) => {
+    try {
+      const staticImg = await loadImageUrl(spec.assetPath, w, h).catch(() =>
+        loadImageUrl(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(buildTopViewBusSvg(spec, w))}`, w, h),
+      );
+      if (map.hasImage(spec.iconId)) {
+        map.updateImage(spec.iconId, staticImg);
+      } else {
+        map.addImage(spec.iconId, staticImg, { pixelRatio: 2 });
+      }
+    } catch {
+      // Ignore hot unmount race conditions.
+    }
+  });
+
+  if (!map.hasImage(BUS_ARROW_ICON_ID)) {
+    tasks.push(
+      loadImageUrl(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(buildRouteArrowSvg())}`, 24, 24)
+        .then((img) => {
+          if (map.hasImage(BUS_ARROW_ICON_ID)) {
+            map.updateImage(BUS_ARROW_ICON_ID, img);
+          } else {
+            map.addImage(BUS_ARROW_ICON_ID, img, { pixelRatio: 2 });
+          }
+        })
+        .catch(() => {}),
+    );
+  }
+
   await Promise.all(tasks);
+  try {
+    map.triggerRepaint();
+  } catch {
+    // Ignore if unmounted during async icon load.
+  }
 }
 
 export { getVehicleAsset };

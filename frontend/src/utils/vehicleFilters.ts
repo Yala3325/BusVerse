@@ -1,5 +1,6 @@
 import type { BusCategory, GpsFreshness, VehicleObservation } from '@/types/transit';
 import { haversineMeters } from '@/utils/roadMatch';
+import type { VehicleMotionStatus } from '@/utils/vehicleStats';
 
 export const NEAR_BUS_RANGE_KM = 30;
 export const NEAR_BUS_RANGE_METERS = NEAR_BUS_RANGE_KM * 1000;
@@ -10,6 +11,7 @@ export interface VehicleFilterCriteria {
   query: string;
   categories: BusCategory[];
   freshness: FreshnessFilter;
+  motionFilter?: 'all' | VehicleMotionStatus;
 }
 
 /**
@@ -60,9 +62,24 @@ export function filterVehicles(
 ): VehicleObservation[] {
   const normalizedQuery = criteria.query.trim().toLowerCase();
   const hasCategoryFilter = criteria.categories.length > 0;
+  const motionFilter = criteria.motionFilter ?? 'all';
 
   return vehicles.filter((bus) => {
-    if (criteria.freshness === 'all') {
+    if (motionFilter !== 'all') {
+      const busMotion = (bus as { motionStatus?: VehicleMotionStatus }).motionStatus;
+      if (busMotion) {
+        if (busMotion !== motionFilter) return false;
+      } else if (motionFilter === 'delayed' && bus.freshness !== 'stale') {
+        return false;
+      } else if (motionFilter === 'unavailable' && bus.freshness !== 'unavailable') {
+        return false;
+      } else if (
+        (motionFilter === 'moving' || motionFilter === 'stationary' || motionFilter === 'unknown') &&
+        bus.freshness !== 'fresh'
+      ) {
+        return false;
+      }
+    } else if (criteria.freshness === 'all') {
       if (!isAvailableVehicle(bus)) {
         return false;
       }

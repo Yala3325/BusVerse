@@ -22,17 +22,19 @@ import type {
   JourneySearchCounts,
   Language,
   RouteDetail,
+  SavedItem,
   StopSummary,
   ThemeMode,
   VehicleObservation,
   ViewMode,
 } from '@/types/transit';
+import { computeVerifiedArrivalCountdown } from '@/utils/arrivalCountdown';
 import { getBusAmenities, getBusBadgeColor, getBusCategory, normalizeBusType } from '@/utils/busCategories';
 import { t } from '@/utils/i18n';
 import { MapControls } from './MapControls';
 import type { RadarViewportHandle } from './RadarViewport';
 import { SelectedBusCard } from './SelectedBusCard';
-import { EmptyState, ErrorBanner, LoadingSkeleton } from './StateViews';
+import { EmptyState, ErrorBanner, LoadingSkeleton, ResultCardListSkeleton } from './StateViews';
 
 const RadarViewport = lazy(() => import('./RadarViewport'));
 
@@ -49,6 +51,7 @@ interface JourneyFinderPageProps {
   theme: ThemeMode;
   viewMode: ViewMode;
   vehicles: VehicleObservation[];
+  savedItems?: SavedItem[];
   selectedBus: VehicleObservation | null;
   selectedBusRoute: RouteDetail | null;
   delayPrediction: DelayPrediction | null;
@@ -76,6 +79,7 @@ interface JourneyFinderPageProps {
   onOpen3DCoach: () => void;
   onViewJourneyRoute: (tripId: string, routeId: string, leg: JourneyLeg) => void;
   onTrackLiveJourneyBus: (vehicleId: string, tripId: string, routeId: string, leg: JourneyLeg) => void;
+  onSelectSavedItem?: (item: SavedItem) => void;
 }
 
 function getLocalTodayIso(): string {
@@ -132,6 +136,7 @@ export function JourneyFinderPage({
   theme,
   viewMode,
   vehicles,
+  savedItems = [],
   selectedBus,
   selectedBusRoute,
   delayPrediction,
@@ -159,6 +164,7 @@ export function JourneyFinderPage({
   onOpen3DCoach,
   onViewJourneyRoute,
   onTrackLiveJourneyBus,
+  onSelectSavedItem,
 }: JourneyFinderPageProps) {
   const todayIso = getLocalTodayIso();
   const [fromQuery, setFromQuery] = useState('');
@@ -174,6 +180,7 @@ export function JourneyFinderPage({
   const [journeyCounts, setJourneyCounts] = useState<JourneySearchCounts | null>(null);
   const [calendarReliability, setCalendarReliability] = useState<string>('single_daily_unconfirmed');
   const [sortBy, setSortBy] = useState<JourneySortKey>('earliest');
+  const [resultTab, setResultTab] = useState<'direct' | 'connecting'>('direct');
   const searchAbortRef = useRef<AbortController | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -241,6 +248,7 @@ export function JourneyFinderPage({
     setErrorMsg(null);
     setJourneys([]);
     setJourneyCounts(null);
+    setResultTab('direct');
     setFromDropdownAllowed(false);
     setToDropdownAllowed(false);
     setFromOptions([]);
@@ -513,10 +521,59 @@ export function JourneyFinderPage({
           {errorMsg && <ErrorBanner message={errorMsg} />}
 
           {isLoading ? (
-            <LoadingSkeleton label={t(language, 'loadingText')} theme={theme} />
+            <ResultCardListSkeleton count={3} />
           ) : journeys === null ? (
             <div className="space-y-3">
               <CountrysideHero compact language={language} />
+              {savedItems.length > 0 && (
+                <div className="rounded-[16px] border border-bv-border bg-bv-surface p-3.5 space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#B83208]">
+                    {t(language, 'navSaved')} ({savedItems.length})
+                  </p>
+                  <div className="grid grid-cols-1 gap-2">
+                    {savedItems.slice(0, 4).map((item) => {
+                      const busMatch =
+                        item.kind === 'bus' && item.id.startsWith('bus:')
+                          ? vehicleMap.get(item.id.slice(4)) ?? null
+                          : null;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            if (item.kind === 'journey' && item.fromName && item.toName) {
+                              setFromQuery(item.fromName);
+                              setToQuery(item.toName);
+                              void runSearch(item.fromName, item.toName);
+                            } else {
+                              onSelectSavedItem?.(item);
+                            }
+                          }}
+                          className="flex min-h-[44px] items-center justify-between gap-2 rounded-xl border border-bv-border bg-bv-bg px-3 py-2 text-left text-xs hover:border-[#B83208]"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-bold text-bv-text">{item.label}</p>
+                            <p className="truncate text-[11px] text-bv-muted">{item.subtitle}</p>
+                          </div>
+                          {busMatch && (
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                busMatch.freshness === 'fresh'
+                                  ? 'bg-emerald-100 text-[#15803D]'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {busMatch.freshness === 'fresh'
+                                ? t(language, 'freshLabel')
+                                : t(language, 'feedLastKnown')}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="rounded-[16px] border border-bv-border bg-bv-surface p-4">
                 <h2 className="text-sm font-bold text-bv-text">{t(language, 'navJourney')}</h2>
                 <p className="mt-1 text-xs leading-relaxed text-bv-muted">
@@ -560,12 +617,27 @@ export function JourneyFinderPage({
             />
           ) : (
             <>
-              {/* Sort & Separated Availability Count Bar */}
+              {/* Sort & Reconciled Availability Count Bar */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-bv-border bg-bv-surface px-3 py-2">
                 <span className="text-xs font-bold text-bv-text">
-                  {journeyCounts
-                    ? `${journeyCounts.liveApproachingCount} live · ${journeyCounts.upcomingScheduledCount} scheduled · ${journeyCounts.unconfirmedTimetableCount} unconfirmed · ${transferOptions.length} ${language === 'te' ? 'కనెక్టింగ్' : 'connecting'}`
-                    : `${directOptions.length} ${t(language, 'directTrip')} · ${transferOptions.length} ${language === 'te' ? 'కనెక్టింగ్' : 'Connecting'}`}
+                  {(() => {
+                    let liveDirect = 0;
+                    let schedDirect = 0;
+                    let unconfDirect = 0;
+                    for (const opt of directOptions) {
+                      const hasLiveMatch = opt.legs.some(
+                        (l) => l.liveVehicleId && vehicleMap.get(l.liveVehicleId)?.freshness === 'fresh',
+                      );
+                      if (hasLiveMatch || opt.availabilityStatus === 'LIVE_APPROACHING') {
+                        liveDirect += 1;
+                      } else if (opt.availabilityStatus === 'SCHEDULED' || opt.availabilityStatus === 'DELAYED') {
+                        schedDirect += 1;
+                      } else {
+                        unconfDirect += 1;
+                      }
+                    }
+                    return `${liveDirect} live · ${schedDirect} scheduled · ${unconfDirect} unconfirmed · ${transferOptions.length} ${language === 'te' ? 'కనెక్టింగ్' : 'connecting'}`;
+                  })()}
                 </span>
                 <div className="flex items-center gap-1">
                   {(
@@ -614,46 +686,93 @@ export function JourneyFinderPage({
                 </div>
               )}
 
-              {/* Direct Services */}
-              {directOptions.length > 0 && (
-                <section className="space-y-2">
-                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-[#B83208] dark:text-[#F4A261]">
-                    {t(language, 'directServicesHeading')} ({directOptions.length})
-                  </h2>
-                  <ul className="space-y-2.5">
-                    {directOptions.map((opt, idx) => {
-                      const cardKey = `d-${idx}-${opt.legs.map((l) => l.tripId).join('-')}`;
-                      return (
-                        <JourneyResultCard
-                          key={cardKey}
-                          language={language}
-                          option={opt}
-                          isSelected={activeCardKey === cardKey}
-                          vehicleMap={vehicleMap}
-                          routeCategoryMap={routeCategoryMap}
-                          onViewRoute={(leg) => {
-                            setActiveCardKey(cardKey);
-                            setFocusedRouteId(leg.routeId || null);
-                            onViewJourneyRoute(leg.tripId, leg.routeId, leg);
-                          }}
-                          onTrackLive={(vid, leg) => {
-                            setActiveCardKey(cardKey);
-                            setFocusedRouteId(leg.routeId || null);
-                            onTrackLiveJourneyBus(vid, leg.tripId, leg.routeId, leg);
-                          }}
-                        />
-                      );
-                    })}
-                  </ul>
-                </section>
-              )}
+              {/* Dedicated Direct Buses vs Connecting Journeys Tabs */}
+              <div role="tablist" aria-label="Journey type tabs" className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={resultTab === 'direct'}
+                  onClick={() => setResultTab('direct')}
+                  className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                    resultTab === 'direct'
+                      ? 'border-[#B83208] bg-[#B83208] text-white'
+                      : 'border-bv-border bg-bv-surface text-bv-text hover:border-[#B83208]'
+                  }`}
+                >
+                  {language === 'te' ? 'నేరుగా వెళ్లే బస్సులు' : 'Direct Buses'} ({directOptions.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={resultTab === 'connecting'}
+                  onClick={() => setResultTab('connecting')}
+                  className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                    resultTab === 'connecting'
+                      ? 'border-[#B83208] bg-[#B83208] text-white'
+                      : 'border-bv-border bg-bv-surface text-bv-text hover:border-[#B83208]'
+                  }`}
+                >
+                  {language === 'te' ? 'బస్సు మారాల్సిన ప్రయాణాలు' : 'Connecting Journeys'} ({transferOptions.length})
+                </button>
+              </div>
 
-              {/* Connecting Services */}
-              {transferOptions.length > 0 && (
+              {/* Direct Services Tab */}
+              {resultTab === 'direct' ? (
+                directOptions.length > 0 ? (
+                  <section className="space-y-2">
+                    <ul className="space-y-2.5">
+                      {directOptions.map((opt, idx) => {
+                        const cardKey = `d-${idx}-${opt.legs.map((l) => l.tripId).join('-')}`;
+                        return (
+                          <JourneyResultCard
+                            key={cardKey}
+                            language={language}
+                            option={opt}
+                            isSelected={activeCardKey === cardKey}
+                            vehicleMap={vehicleMap}
+                            routeCategoryMap={routeCategoryMap}
+                            onViewRoute={(leg) => {
+                              setActiveCardKey(cardKey);
+                              setFocusedRouteId(leg.routeId || null);
+                              onViewJourneyRoute(leg.tripId, leg.routeId, leg);
+                            }}
+                            onTrackLive={(vid, leg) => {
+                              setActiveCardKey(cardKey);
+                              setFocusedRouteId(leg.routeId || null);
+                              onTrackLiveJourneyBus(vid, leg.tripId, leg.routeId, leg);
+                            }}
+                          />
+                        );
+                      })}
+                    </ul>
+                  </section>
+                ) : (
+                  <div className="space-y-2">
+                    <EmptyState
+                      title={t(language, 'friendlyNoDirect')}
+                      body={
+                        transferOptions.length > 0
+                          ? language === 'te'
+                            ? `నేరుగా బస్సులు లేవు. ${transferOptions.length} కనెక్టింగ్ ప్రయాణాలు అందుబాటులో ఉన్నాయి.`
+                            : `No direct buses found. Switch to Connecting Journeys (${transferOptions.length}) to see transfer options.`
+                          : t(language, 'noJourneysFound')
+                      }
+                    />
+                    {transferOptions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setResultTab('connecting')}
+                        className="flex min-h-[40px] w-full items-center justify-center rounded-xl border border-[#B83208] bg-[#FCE1D6] text-xs font-bold text-[#B83208]"
+                      >
+                        {language === 'te'
+                          ? `కనెక్టింగ్ ప్రయాణాలు చూడండి (${transferOptions.length})`
+                          : `View Connecting Journeys (${transferOptions.length})`}
+                      </button>
+                    )}
+                  </div>
+                )
+              ) : transferOptions.length > 0 ? (
                 <section className="space-y-2">
-                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-[#D97706]">
-                    {t(language, 'connectingServicesHeading')} ({transferOptions.length})
-                  </h2>
                   <ul className="space-y-2.5">
                     {transferOptions.map((opt, idx) => {
                       const cardKey = `t-${idx}-${opt.legs.map((l) => l.tripId).join('-')}`;
@@ -680,6 +799,11 @@ export function JourneyFinderPage({
                     })}
                   </ul>
                 </section>
+              ) : (
+                <EmptyState
+                  title={t(language, 'noResultsTitle')}
+                  body={t(language, 'noJourneysFound')}
+                />
               )}
 
               <div className="flex items-center justify-between gap-2 rounded-xl border border-bv-border bg-bv-surface px-3 py-2 text-[11px]">
@@ -796,6 +920,9 @@ function JourneyResultCard({
   const hasAnyLive = option.legs.some(
     (l) => Boolean(l.liveVehicleId) && (vehicleMap.size === 0 || vehicleMap.has(l.liveVehicleId!)),
   );
+  const arrivalInfo = matchedVehicle
+    ? computeVerifiedArrivalCountdown(matchedVehicle, null, null, false, language)
+    : null;
   const rawFromLeg = normalizeBusType(firstBusLeg?.busCategory);
   const rawFromVehicle = matchedVehicle
     ? normalizeBusType(matchedVehicle.rawServiceType ?? matchedVehicle.busCategory, {
@@ -875,7 +1002,19 @@ function JourneyResultCard({
                   : 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
               }`}
             >
-              {option.kind === 'direct' ? t(language, 'directTrip') : t(language, 'oneTransfer')}
+              {option.kind === 'direct'
+                ? t(language, 'directTrip')
+                : (() => {
+                    const transfers = Math.max(
+                      1,
+                      option.legs.filter((l) => l.mode !== 'walk').length - 1,
+                    );
+                    return transfers === 1
+                      ? t(language, 'oneTransfer')
+                      : language === 'te'
+                        ? `${transfers} మార్పులు`
+                        : `${transfers} Transfers`;
+                  })()}
             </span>
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
@@ -917,9 +1056,14 @@ function JourneyResultCard({
                 : ''}
             </p>
           </div>
-          <div className="shrink-0 text-right font-bold text-[#B83208] dark:text-[#F4A261]">
-            {formatClock(firstBusLeg.departureTime) ?? unknown} →{' '}
-            {formatClock(option.legs[option.legs.length - 1]?.arrivalTime ?? firstBusLeg.arrivalTime) ?? unknown}
+          <div className="shrink-0 text-right">
+            <div className="font-bold text-[#B83208] dark:text-[#F4A261]">
+              {formatClock(firstBusLeg.departureTime) ?? unknown} →{' '}
+              {formatClock(option.legs[option.legs.length - 1]?.arrivalTime ?? firstBusLeg.arrivalTime) ?? unknown}
+            </div>
+            {arrivalInfo?.isLiveSupported && arrivalInfo.isEstimated && (
+              <p className="text-[10px] font-bold text-[#15803D]">{arrivalInfo.primaryText}</p>
+            )}
           </div>
         </div>
       )}

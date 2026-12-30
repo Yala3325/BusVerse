@@ -421,6 +421,29 @@ export function getBusLiveStatus(
   return getGPSStatus(bus, usingCachedSnapshot, language);
 }
 
+export function formatVehicleCorridor(
+  bus: Pick<VehicleObservation, 'routeOrigin' | 'routeDestination' | 'upcomingStopName' | 'depot' | 'routeId'>,
+  routeDetail: { route: { originStop?: string | null; destinationStop?: string | null; longName?: string | null } } | null | undefined = null,
+  language: Language = 'en',
+): string {
+  if (bus.routeOrigin && bus.routeDestination) {
+    return `${bus.routeOrigin} → ${bus.routeDestination}`;
+  }
+  if (routeDetail?.route.originStop && routeDetail?.route.destinationStop) {
+    return `${routeDetail.route.originStop} → ${routeDetail.route.destinationStop}`;
+  }
+  if (routeDetail?.route.longName) {
+    return routeDetail.route.longName;
+  }
+  if (bus.upcomingStopName) {
+    return `${language === 'te' ? 'తదుపరి' : 'Next'}: ${bus.upcomingStopName}`;
+  }
+  if (bus.depot) {
+    return `${bus.depot} ${language === 'te' ? 'డిపో' : 'Depot'}`;
+  }
+  return language === 'te' ? 'APSRTC సర్వీస్' : 'APSRTC Service';
+}
+
 export function getBusDetails(
   bus: VehicleObservation,
   usingCachedSnapshot = false,

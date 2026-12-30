@@ -13,6 +13,7 @@ import {
 import { useState } from 'react';
 import { BusPhoto } from '@/components/BusPhoto';
 import type { DelayPrediction, Language, RouteDetail, VehicleObservation } from '@/types/transit';
+import { computeVerifiedArrivalCountdown } from '@/utils/arrivalCountdown';
 import { getBusAmenities, getBusBadgeColor, getBusCategory, normalizeBusType } from '@/utils/busCategories';
 import { t } from '@/utils/i18n';
 import { computeTripProgress } from '@/utils/roadMatch';
@@ -101,6 +102,15 @@ export function SelectedBusCard({
     stops,
     bus.currentStopSequence,
     bus.upcomingStopId,
+  );
+  const nextStopObj =
+    currentIndex >= 0 ? stops[currentIndex] : stops.find((s) => s.stopId === bus.upcomingStopId) ?? null;
+  const arrivalCountdown = computeVerifiedArrivalCountdown(
+    bus,
+    busRoute,
+    nextStopObj,
+    usingCachedSnapshot,
+    language,
   );
 
   const serviceShort =
@@ -199,17 +209,19 @@ export function SelectedBusCard({
             <div>
               <p className="text-[11px] text-bv-muted">{t(language, 'fieldNextStop')}</p>
               <p className="truncate font-semibold text-bv-text">
-                {bus.upcomingStopName ?? unknown}
+                {bus.upcomingStopName ?? nextStopObj?.stopName ?? unknown}
               </p>
             </div>
             <div>
-              <p className="text-[11px] text-bv-muted">{t(language, 'scheduledArrivalField')}</p>
-              <p className="truncate font-semibold text-bv-text">
-                {bus.scheduledArrivalAt ?? unknown}
-                {bus.upcomingEtaAt
-                  ? ` → Est ${new Date(bus.upcomingEtaAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                  : ''}
+              <p className="text-[11px] text-bv-muted">{t(language, 'fieldEta')}</p>
+              <p className="truncate font-semibold text-[#15803D]">
+                {arrivalCountdown.primaryText}
               </p>
+              {arrivalCountdown.secondaryText && (
+                <p className="truncate text-[10px] text-bv-muted">
+                  {arrivalCountdown.secondaryText}
+                </p>
+              )}
             </div>
           </div>
 

@@ -12,6 +12,7 @@ import type {
   VehicleObservation,
   ViewMode,
 } from '@/types/transit';
+import { formatVehicleCorridor } from '@/utils/busCategories';
 import { getCategoryLabel, t } from '@/utils/i18n';
 import { AP_CENTER } from '@/utils/mapConfig';
 import {
@@ -21,12 +22,14 @@ import {
   type FreshnessFilter,
 } from '@/utils/vehicleFilters';
 import { MapControls } from './MapControls';
+import { LiveStatsDashboard, type MotionCounterFilter, type TelemetryScope } from './LiveStatsDashboard';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { MobileFilterStrip } from './MobileFilterStrip';
 import type { RadarViewportHandle } from './RadarViewport';
 import { SearchBarWithResults } from './SearchBarWithResults';
 import { SelectedBusCard } from './SelectedBusCard';
-import { EmptyState, LoadingSkeleton } from './StateViews';
+import { EmptyState, LoadingSkeleton, StatsDashboardSkeleton } from './StateViews';
+import { calculateLiveStatistics, type LiveStatistics } from '@/utils/vehicleStats';
 
 const RadarViewport = lazy(() => import('./RadarViewport'));
 
@@ -51,6 +54,7 @@ interface LiveRadarPageProps {
   searchQuery: string;
   vehicles: VehicleObservation[];
   filteredVehicles: VehicleObservation[];
+  liveStats?: LiveStatistics;
   selectedBus: VehicleObservation | null;
   selectedBusRoute: RouteDetail | null;
   delayPrediction: DelayPrediction | null;
@@ -58,6 +62,7 @@ interface LiveRadarPageProps {
   routeFitToken: number;
   selectedCategories: BusCategory[];
   freshnessFilter: FreshnessFilter;
+  motionFilter?: MotionCounterFilter;
   isFollowing: boolean;
   isSaved: boolean;
   usingCachedSnapshot?: boolean;
@@ -69,6 +74,7 @@ interface LiveRadarPageProps {
   onToggleCategory: (category: BusCategory) => void;
   onClearCategories: () => void;
   onChangeFreshness: (next: FreshnessFilter) => void;
+  onChangeMotionFilter?: (next: MotionCounterFilter) => void;
   onClearAllFilters: () => void;
   onSelectBus: (bus: VehicleObservation) => void;
   onSelectBusById: (vehicleId: string) => void;
@@ -100,6 +106,7 @@ export function LiveRadarPage({
   searchQuery,
   vehicles,
   filteredVehicles,
+  liveStats,
   selectedBus,
   selectedBusRoute,
   delayPrediction,
@@ -107,6 +114,7 @@ export function LiveRadarPage({
   routeFitToken,
   selectedCategories,
   freshnessFilter,
+  motionFilter = 'all',
   isFollowing,
   isSaved,
   usingCachedSnapshot = false,
@@ -118,6 +126,7 @@ export function LiveRadarPage({
   onToggleCategory,
   onClearCategories,
   onChangeFreshness,
+  onChangeMotionFilter,
   onClearAllFilters,
   onSelectBus,
   onSelectBusById,
@@ -139,6 +148,7 @@ export function LiveRadarPage({
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_BUSES);
   const [sheetExpanded, setSheetExpanded] = useState(false);
+  const [telemetryScope, setTelemetryScope] = useState<TelemetryScope>('nearby');
   const [viewportCenter, setViewportCenter] = useState<{ longitude: number; latitude: number } | null>(
     null,
   );
@@ -184,6 +194,37 @@ export function LiveRadarPage({
       (cat) => cat === 'express' || cat === 'pallevelugu' || present.has(cat),
     );
   }, [vehicles]);
+
+  const nearbyRawVehicles = useMemo(
+    () =>
+      filterVehiclesWithinRange(
+        vehicles,
+        activeAnchor.longitude,
+        activeAnchor.latitude,
+        NEAR_BUS_RANGE_METERS,
+        selectedBus?.vehicleId ?? null,
+      ),
+    [vehicles, activeAnchor.longitude, activeAnchor.latitude, selectedBus?.vehicleId],
+  );
+
+  const activeRouteIdForStats = routeOverlay?.route.routeId ?? selectedBus?.routeId ?? null;
+  const routeRawVehicles = useMemo(
+    () =>
+      activeRouteIdForStats
+        ? vehicles.filter((v) => v.routeId === activeRouteIdForStats)
+        : [],
+    [vehicles, activeRouteIdForStats],
+  );
+
+  const scopedStats = useMemo(() => {
+    if (telemetryScope === 'statewide') {
+      return liveStats ?? calculateLiveStatistics(vehicles);
+    }
+    if (telemetryScope === 'route' && activeRouteIdForStats) {
+      return calculateLiveStatistics(routeRawVehicles);
+    }
+    return calculateLiveStatistics(nearbyRawVehicles);
+  }, [telemetryScope, liveStats, vehicles, nearbyRawVehicles, routeRawVehicles, activeRouteIdForStats]);
 
   const freshnessPills: Array<{ id: FreshnessFilter; label: string; dotClass: string }> = [
     { id: 'all', label: t(language, 'allFreshness'), dotClass: 'bg-[#B83208]' },
@@ -232,6 +273,21 @@ export function LiveRadarPage({
                 onSelectRoute={onSelectRoute}
                 onSelectStop={onSelectStop}
               />
+
+              {connectionState === 'loading' && vehicles.length === 0 ? (
+                <StatsDashboardSkeleton />
+              ) : (
+                <LiveStatsDashboard
+                  language={language}
+                  stats={scopedStats}
+                  scope={telemetryScope}
+                  activeFilter={motionFilter}
+                  hasRouteScope={Boolean(activeRouteIdForStats)}
+                  onChangeScope={setTelemetryScope}
+                  onSelectFilter={onChangeMotionFilter}
+                  compact
+                />
+              )}
 
               {/* GPS Freshness Filter */}
               <div className="grid grid-cols-3 gap-1.5">
@@ -310,10 +366,7 @@ export function LiveRadarPage({
                       (bus.busCategory !== 'unclassified'
                         ? getCategoryLabel(language, bus.busCategory)
                         : t(language, 'apsrtcBusLabel'));
-                    const sourceDest =
-                      bus.routeOrigin && bus.routeDestination
-                        ? `${bus.routeOrigin} → ${bus.routeDestination}`
-                        : bus.upcomingStopName ?? unknown;
+                    const sourceDest = formatVehicleCorridor(bus, null, language);
                     const catLabel =
                       bus.busCategory === 'unclassified'
                         ? t(language, 'apsrtcBusLabel')
@@ -451,6 +504,14 @@ export function LiveRadarPage({
           <MapControls
             language={language}
             viewMode={viewMode}
+            hasSelectedBus={Boolean(selectedBus && selectedBus.latitude !== null && selectedBus.longitude !== null)}
+            isFollowing={isFollowing}
+            onToggleFollow={onToggleFollow}
+            onRecenterBus={() => {
+              if (selectedBus?.longitude != null && selectedBus?.latitude != null) {
+                mapRef.current?.flyToLocation(selectedBus.longitude, selectedBus.latitude, 14);
+              }
+            }}
             onToggleViewMode={onToggleViewMode}
             onZoomIn={() => mapRef.current?.zoomIn()}
             onZoomOut={() => mapRef.current?.zoomOut()}

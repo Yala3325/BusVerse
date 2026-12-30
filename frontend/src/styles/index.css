@@ -107,6 +107,11 @@ textarea {
   padding-inline: clamp(12px, 4vw, 20px);
 }
 
+.font-telugu {
+  font-family: 'Noto Sans Telugu', 'Inter', system-ui, sans-serif;
+  line-height: 1.55;
+}
+
 .tracking-page {
   height: 100vh;
   height: 100dvh;
@@ -127,6 +132,12 @@ textarea {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bv-cyan-halo-pulse {
+    animation: none !important;
+  }
 }
 
 @keyframes bvSelectedHaloPulse {

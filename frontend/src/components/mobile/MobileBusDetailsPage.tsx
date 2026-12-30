@@ -11,8 +11,9 @@ import {
 import { type RefObject, Suspense, lazy, useEffect, useRef } from 'react';
 import { BusPhoto } from '@/components/BusPhoto';
 import type { RadarViewportHandle } from '@/components/RadarViewport';
-import { EmptyState, LoadingSkeleton } from '@/components/StateViews';
+import { EmptyState, MapInfoSkeleton } from '@/components/StateViews';
 import type { Language, RouteDetail, VehicleObservation } from '@/types/transit';
+import { computeVerifiedArrivalCountdown } from '@/utils/arrivalCountdown';
 import {
   getBusAmenities,
   getBusBadgeColor,
@@ -138,6 +139,17 @@ export function MobileBusDetailsPage({
 
   const stops = busRoute?.stops ?? [];
   const { currentIndex } = computeTripProgress(stops, bus.currentStopSequence, bus.upcomingStopId);
+  const nextStopObj =
+    currentIndex >= 0
+      ? stops[currentIndex]
+      : stops.find((s) => s.stopId === bus.upcomingStopId) ?? null;
+  const arrivalCountdown = computeVerifiedArrivalCountdown(
+    bus,
+    busRoute,
+    nextStopObj,
+    usingCachedSnapshot,
+    language,
+  );
 
   const firstStop = stops[0] ?? null;
   const lastStop = stops.length > 0 ? stops[stops.length - 1] : null;
@@ -299,6 +311,20 @@ export function MobileBusDetailsPage({
                   {formatGpsTimestamp(bus.observedAt, unknown)}
                 </p>
               </div>
+              <div className="col-span-2 rounded-[12px] border border-[#E9DAC8] bg-[#FFF9F0] p-2.5">
+                <span className="block text-[11px] text-[#65564F]">
+                  {t(language, 'fieldEta')}
+                  {nextStopObj ? ` · ${nextStopObj.stopName}` : bus.upcomingStopName ? ` · ${bus.upcomingStopName}` : ''}
+                </span>
+                <p className="mt-0.5 text-sm font-bold text-[#15803D]">
+                  {arrivalCountdown.primaryText}
+                </p>
+                {arrivalCountdown.secondaryText && (
+                  <p className="mt-0.5 text-[11px] text-[#65564F]">
+                    {arrivalCountdown.secondaryText}
+                  </p>
+                )}
+              </div>
             </div>
           </section>
 
@@ -405,7 +431,7 @@ export function MobileBusDetailsPage({
           {/* Compact Route Map */}
           <section className="rounded-[16px] border border-[#E9DAC8] bg-[#FFFAF3] overflow-hidden shadow-sm">
             <div className="relative h-[200px] w-full">
-              <Suspense fallback={<LoadingSkeleton label={t(language, 'mapLoading')} />}>
+              <Suspense fallback={<MapInfoSkeleton label={t(language, 'mapLoading')} />}>
                 <RadarViewport
                   ref={mapRef}
                   language={language}
