@@ -31,7 +31,7 @@ export function MapControls({
   onResetView,
 }: MapControlsProps) {
   const sizeCls = touchLarge ? 'h-11 w-11' : 'h-10 w-10';
-  const buttonBase = `flex ${sizeCls} items-center justify-center rounded-lg border border-bv-border bg-bv-surface text-bv-text shadow-sm transition-colors hover:border-[#0645E8] hover:text-[#0645E8] dark:hover:border-[#00B8CF] dark:hover:text-[#00B8CF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0645E8]`;
+  const buttonBase = `flex ${sizeCls} items-center justify-center rounded-[14px] border border-[#DCE5F0] bg-white text-[#102442] shadow-md transition-colors hover:border-[#0952D9] hover:text-[#0952D9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0952D9]`;
 
   return (
     <div className="flex flex-col gap-2" aria-label="Map controls">
@@ -42,10 +42,10 @@ export function MapControls({
           aria-label={t(language, 'viewModeLabel')}
           aria-pressed={viewMode === '3d'}
           title={t(language, 'viewModeLabel')}
-          className={`flex ${sizeCls} items-center justify-center rounded-lg border shadow-sm text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0645E8] ${
+          className={`flex ${sizeCls} items-center justify-center rounded-[14px] border shadow-md text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0952D9] ${
             viewMode === '3d'
-              ? 'border-[#0645E8] bg-[#0645E8] text-white'
-              : 'border-bv-border bg-bv-surface text-bv-text hover:border-[#0645E8] hover:text-[#0645E8]'
+              ? 'border-[#0952D9] bg-[#0952D9] text-white'
+              : 'border-[#DCE5F0] bg-white text-[#102442] hover:border-[#0952D9] hover:text-[#0952D9]'
           }`}
         >
           {viewMode === '3d' ? t(language, 'view3d') : t(language, 'view2d')}
@@ -60,17 +60,17 @@ export function MapControls({
           title={t(language, 'locateMe')}
           className={buttonBase}
         >
-          <LocateFixed className="h-4 w-4 text-[#0645E8] dark:text-[#00B8CF]" aria-hidden="true" />
+          <LocateFixed className="h-4 w-4 text-[#0952D9]" aria-hidden="true" />
         </button>
       )}
 
-      <div className="flex flex-col overflow-hidden rounded-lg border border-bv-border bg-bv-surface shadow-sm">
+      <div className="flex flex-col overflow-hidden rounded-[14px] border border-[#DCE5F0] bg-white shadow-md">
         <button
           type="button"
           onClick={onZoomIn}
           aria-label={t(language, 'zoomIn')}
           title={t(language, 'zoomIn')}
-          className={`flex ${sizeCls} items-center justify-center border-b border-bv-border text-bv-text hover:bg-bv-bg hover:text-[#0645E8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0645E8]`}
+          className={`flex ${sizeCls} items-center justify-center border-b border-[#DCE5F0] text-[#102442] hover:bg-[#F4F7FB] hover:text-[#0952D9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0952D9]`}
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -79,7 +79,7 @@ export function MapControls({
           onClick={onZoomOut}
           aria-label={t(language, 'zoomOut')}
           title={t(language, 'zoomOut')}
-          className={`flex ${sizeCls} items-center justify-center text-bv-text hover:bg-bv-bg hover:text-[#0645E8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0645E8]`}
+          className={`flex ${sizeCls} items-center justify-center text-[#102442] hover:bg-[#F4F7FB] hover:text-[#0952D9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0952D9]`}
         >
           <Minus className="h-4 w-4" aria-hidden="true" />
         </button>

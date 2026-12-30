@@ -12,6 +12,12 @@ import {
   getBusImage,
   normalizeBusType,
 } from '@/utils/busCategories';
+import {
+  BUS_LIVERY_SPECS,
+  buildTopViewBusSvg,
+  getBusIconIdForCategory,
+  resolveLiveryKey,
+} from '@/utils/busSvgMarkers';
 import { checkVercelLiveHealth, fetchLiveVehicles } from '@/services/liveApi';
 import type { VehicleObservation } from '@/types/transit';
 import {
@@ -474,5 +480,22 @@ describe('BusVerse core frontend utilities', () => {
     expect(getBusAmenities('indra', true, 41).acLabel).toBe('AC');
     expect(getBusAmenities('pallevelugu', false, 55).acLabel).toBe('Non-AC');
     expect(getBusAmenities('unclassified', null, null).acLabel).toBeNull();
+  });
+
+  it('generates realistic category-specific transparent SVG bus markers', () => {
+    expect(resolveLiveryKey('pallevelugu')).toBe('pallevelugu');
+    expect(resolveLiveryKey('super_luxury')).toBe('super_luxury');
+    expect(BUS_LIVERY_SPECS.pallevelugu.primary).toBe('#16A34A');
+    expect(BUS_LIVERY_SPECS.pallevelugu.secondary).toBe('#FACC15');
+    expect(BUS_LIVERY_SPECS.express.primary).toBe('#0952D9');
+    expect(BUS_LIVERY_SPECS.super_luxury.primary).toBe('#DC2626');
+    expect(BUS_LIVERY_SPECS.ultra_deluxe.primary).toBe('#7C3AED');
+    expect(BUS_LIVERY_SPECS.indra.primary).toBe('#00C6D7');
+    expect(BUS_LIVERY_SPECS.garuda.primary).toBe('#F97316');
+    expect(BUS_LIVERY_SPECS.amaravathi.primary).toBe('#D97706');
+    expect(getBusIconIdForCategory('garuda')).toBe('bus-svg-garuda');
+    const svg = buildTopViewBusSvg(BUS_LIVERY_SPECS.indra);
+    expect(svg).toContain('<svg');
+    expect(svg).toContain('#00C6D7');
   });
 });

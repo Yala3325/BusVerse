@@ -1,5 +1,7 @@
 import { getCachedShapeForVehicle } from '@/services/routesApi';
-import type { RouteDetail, VehicleObservation } from '@/types/transit';
+import type { BusCategory, RouteDetail, VehicleObservation } from '@/types/transit';
+import { getBusCategory, normalizeBusType } from '@/utils/busCategories';
+import { getBusIconIdForCategory } from '@/utils/busSvgMarkers';
 import {
   haversineMeters,
   matchPointToRouteDirectional,
@@ -40,6 +42,8 @@ interface VehicleMotionState {
 
 export interface SelectedVehiclePosition {
   vehicleId: string;
+  busCategory: BusCategory;
+  serviceLabel: string;
   longitude: number;
   latitude: number;
   gpsLongitude: number;
@@ -347,6 +351,10 @@ export class VehicleMotionEngine {
     if (!v || v.latitude === null || v.longitude === null) return null;
 
     const wallNow = Date.now();
+    const normCategory = normalizeBusType(v.rawServiceType ?? v.busCategory, {
+      electric: v.busCategory === 'electric',
+    });
+    const serviceLabel = v.serviceNumber ?? v.registrationNumber ?? '';
     const st = this.states.get(selectedVehicleId);
     if (!st) {
       if (activeRoute) {
@@ -359,6 +367,8 @@ export class VehicleMotionEngine {
           if (m.matched) {
             return {
               vehicleId: v.vehicleId,
+              busCategory: normCategory,
+              serviceLabel,
               longitude: m.longitude,
               latitude: m.latitude,
               gpsLongitude: v.longitude,
@@ -373,6 +383,8 @@ export class VehicleMotionEngine {
       }
       return {
         vehicleId: v.vehicleId,
+        busCategory: normCategory,
+        serviceLabel,
         longitude: v.longitude,
         latitude: v.latitude,
         gpsLongitude: v.longitude,
@@ -390,6 +402,8 @@ export class VehicleMotionEngine {
       const pt = sampleRouteAtDistance(st.orientedGeometry, st.arcLengths, stepped.arcMeters);
       return {
         vehicleId: v.vehicleId,
+        busCategory: normCategory,
+        serviceLabel,
         longitude: pt.longitude,
         latitude: pt.latitude,
         gpsLongitude: v.longitude,
@@ -408,6 +422,8 @@ export class VehicleMotionEngine {
     const eased = 1 - Math.pow(1 - rawProgress, 2);
     return {
       vehicleId: v.vehicleId,
+      busCategory: normCategory,
+      serviceLabel,
       longitude: st.fallbackFromLon + (st.fallbackToLon - st.fallbackFromLon) * eased,
       latitude: st.fallbackFromLat + (st.fallbackToLat - st.fallbackFromLat) * eased,
       gpsLongitude: v.longitude,
@@ -496,9 +512,19 @@ export class VehicleMotionEngine {
         }
       }
 
+      const normCategory = normalizeBusType(v.rawServiceType ?? v.busCategory, {
+        electric: v.busCategory === 'electric',
+      });
+      const serviceLabel = v.serviceNumber ?? v.registrationNumber ?? '';
+      const categoryLabel =
+        normCategory === 'unclassified' ? 'APSRTC' : getBusCategory(normCategory, 'en');
+      const iconId = getBusIconIdForCategory(normCategory);
+
       if (v.vehicleId === selectedVehicleId) {
         selectedPosition = {
           vehicleId: v.vehicleId,
+          busCategory: normCategory,
+          serviceLabel,
           longitude: lon,
           latitude: lat,
           gpsLongitude: v.longitude,
@@ -518,14 +544,17 @@ export class VehicleMotionEngine {
         },
         properties: {
           vehicleId: v.vehicleId,
-          busCategory: v.busCategory,
+          busCategory: normCategory,
+          iconId,
+          categoryLabel,
+          serviceBadge: serviceLabel ? `${categoryLabel} · ${serviceLabel}` : categoryLabel,
           freshness: v.freshness,
           bearing: bearing ?? 0,
           hasBearing: bearing !== null,
           isSelected: v.vehicleId === selectedVehicleId,
           isEstimatedMovement,
           isRoadMatched,
-          serviceNumber: v.serviceNumber ?? v.registrationNumber ?? v.vehicleId,
+          serviceNumber: serviceLabel || v.vehicleId,
         },
       });
     }

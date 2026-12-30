@@ -3,7 +3,21 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { prefetchVisibleVehicleShapes } from '@/services/routesApi';
-import type { Language, RouteDetail, ThemeMode, VehicleObservation, ViewMode } from '@/types/transit';
+import type {
+  BusCategory,
+  Language,
+  RouteDetail,
+  ThemeMode,
+  VehicleObservation,
+  ViewMode,
+} from '@/types/transit';
+import {
+  BUS_ARROW_ICON_ID,
+  BUS_LIVERY_SPECS,
+  buildTopViewBusSvg,
+  registerRealisticBusIcons,
+  resolveLiveryKey,
+} from '@/utils/busSvgMarkers';
 import { t } from '@/utils/i18n';
 import {
   AP_CENTER,
@@ -15,27 +29,62 @@ import {
   MAP_STYLES,
 } from '@/utils/mapConfig';
 import { computeRouteArcLengths, splitRouteAtDistance } from '@/utils/roadMatch';
-import { VehicleMotionEngine } from '@/utils/vehicleMotion';
+import { type SelectedVehiclePosition, VehicleMotionEngine } from '@/utils/vehicleMotion';
 import { ErrorBanner } from './StateViews';
 
 const BUS_SOURCE_ID = 'busverse-vehicles';
-const BUS_ICON_ID = 'busverse-bus-icon';
 const ROUTE_OVERLAY_SOURCE_ID = 'busverse-route-overlay';
 
-function createSelectedBusMarkerElement(): HTMLDivElement {
+function createSelectedBusMarkerElement(
+  category: BusCategory,
+  serviceLabel: string,
+): HTMLDivElement {
+  const liveryKey = resolveLiveryKey(category);
+  const spec = BUS_LIVERY_SPECS[liveryKey];
+  const svgMarkup = buildTopViewBusSvg(spec, 34);
+
   const wrap = document.createElement('div');
   wrap.className = 'pointer-events-none relative flex items-center justify-center';
-  wrap.style.width = '36px';
-  wrap.style.height = '36px';
-  wrap.innerHTML = `
-    <div style="position:absolute;inset:0;border-radius:9999px;background:rgba(249,115,22,0.22);border:2px solid #F97316;"></div>
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" style="position:relative;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.35));">
-      <path d="M12 2L16.5 7H7.5L12 2Z" fill="#F97316" stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round"/>
-      <rect x="6.5" y="7" width="11" height="14" rx="3" fill="#F97316" stroke="#FFFFFF" stroke-width="1.5"/>
-      <rect x="8.5" y="9" width="7" height="3.2" rx="1" fill="#FFFFFF" fill-opacity="0.9"/>
-      <rect x="9" y="13.5" width="6" height="4.5" rx="1" fill="#FFFFFF" fill-opacity="0.35"/>
-    </svg>
-  `;
+  wrap.style.width = '68px';
+  wrap.style.height = '68px';
+  wrap.style.zIndex = '30';
+
+  const halo = document.createElement('div');
+  halo.style.position = 'absolute';
+  halo.style.inset = '4px';
+  halo.style.borderRadius = '9999px';
+  halo.style.background = 'rgba(0, 198, 215, 0.24)';
+  halo.style.border = '2.5px solid #00C6D7';
+  halo.style.boxShadow = '0 0 14px rgba(0, 198, 215, 0.45)';
+  wrap.appendChild(halo);
+
+  const svgHost = document.createElement('div');
+  svgHost.style.position = 'relative';
+  svgHost.style.display = 'flex';
+  svgHost.style.alignItems = 'center';
+  svgHost.style.justifyContent = 'center';
+  svgHost.innerHTML = svgMarkup;
+  wrap.appendChild(svgHost);
+
+  if (serviceLabel) {
+    const pill = document.createElement('div');
+    pill.style.position = 'absolute';
+    pill.style.top = '-14px';
+    pill.style.left = '50%';
+    pill.style.transform = 'translateX(-50%)';
+    pill.style.background = '#FFFFFF';
+    pill.style.color = '#102442';
+    pill.style.border = '1.5px solid #0952D9';
+    pill.style.borderRadius = '9999px';
+    pill.style.padding = '1px 7px';
+    pill.style.fontSize = '10px';
+    pill.style.fontWeight = '700';
+    pill.style.whiteSpace = 'nowrap';
+    pill.style.boxShadow = '0 2px 6px rgba(6, 29, 52, 0.18)';
+    pill.textContent = serviceLabel;
+    wrap.appendChild(pill);
+  }
+
   return wrap;
 }
 
@@ -73,59 +122,6 @@ interface RadarViewportProps {
   onRetryFeed: () => void;
   onOpenAttribution: () => void;
   onMotionFlagsChange?: (flags: { isInterpolated: boolean; isRoadMatched: boolean }) => void;
-}
-
-/**
- * Registers an SDF directional bus icon pointing North (0 deg) so MapLibre
- * rotates it cleanly by GPS bearing and tints it blue (#1746D1) or orange (#F97316).
- */
-function registerDirectionalBusIcon(map: maplibregl.Map): void {
-  if (map.hasImage(BUS_ICON_ID)) return;
-  const size = 48;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  ctx.clearRect(0, 0, size, size);
-  ctx.fillStyle = '#ffffff';
-
-  // Directional forward chevron tip (top / North)
-  ctx.beginPath();
-  ctx.moveTo(24, 3);
-  ctx.lineTo(31, 12);
-  ctx.lineTo(17, 12);
-  ctx.closePath();
-  ctx.fill();
-
-  // Top-down bus body rounded rectangle
-  const x = 14;
-  const y = 11;
-  const w = 20;
-  const h = 32;
-  const r = 5;
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-  ctx.fill();
-
-  // Cut out windshield & roof detail using pure path rect (max canvas compatibility)
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.fillRect(17, 15, 14, 6);
-  ctx.fillRect(18, 25, 12, 10);
-  ctx.globalCompositeOperation = 'source-over';
-
-  const imageData = ctx.getImageData(0, 0, size, size);
-  map.addImage(BUS_ICON_ID, imageData, { sdf: true });
 }
 
 function buildRouteOverlayGeoJson(
@@ -242,6 +238,22 @@ function attachBusLayers(
     map.addSource(ROUTE_OVERLAY_SOURCE_ID, { type: 'geojson', data: routeGeoJson });
   }
 
+  // White casing beneath highlighted route line for clean contrast on bright roads
+  if (!map.getLayer('route-overlay-casing')) {
+    map.addLayer({
+      id: 'route-overlay-casing',
+      type: 'line',
+      source: ROUTE_OVERLAY_SOURCE_ID,
+      filter: ['==', ['geometry-type'], 'LineString'],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#FFFFFF',
+        'line-width': 8.5,
+        'line-opacity': 0.9,
+      },
+    });
+  }
+
   // Completed portion (soft sky blue dashed)
   if (!map.getLayer('route-overlay-completed')) {
     map.addLayer({
@@ -252,14 +264,14 @@ function attachBusLayers(
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
         'line-color': '#93C5FD',
-        'line-width': 4,
-        'line-opacity': 0.9,
+        'line-width': 5,
+        'line-opacity': 0.92,
         'line-dasharray': [2, 1.5],
       },
     });
   }
 
-  // Upcoming / active verified route line (Primary Blue #0645E8)
+  // Upcoming / active verified route line (Royal Blue #0952D9)
   if (!map.getLayer('route-overlay-line')) {
     map.addLayer({
       id: 'route-overlay-line',
@@ -268,9 +280,27 @@ function attachBusLayers(
       filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'segment'], 'completed']],
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
-        'line-color': '#0645E8',
-        'line-width': 5,
-        'line-opacity': 0.92,
+        'line-color': '#0952D9',
+        'line-width': 5.5,
+        'line-opacity': 0.95,
+      },
+    });
+  }
+
+  // White directional chevron arrows along route path
+  if (!map.getLayer('route-overlay-arrows')) {
+    map.addLayer({
+      id: 'route-overlay-arrows',
+      type: 'symbol',
+      source: ROUTE_OVERLAY_SOURCE_ID,
+      filter: ['==', ['geometry-type'], 'LineString'],
+      layout: {
+        'symbol-placement': 'line',
+        'symbol-spacing': 72,
+        'icon-image': BUS_ARROW_ICON_ID,
+        'icon-size': 0.72,
+        'icon-rotation-alignment': 'map',
+        'icon-allow-overlap': true,
       },
     });
   }
@@ -283,10 +313,10 @@ function attachBusLayers(
       source: ROUTE_OVERLAY_SOURCE_ID,
       filter: ['==', ['geometry-type'], 'Point'],
       paint: {
-        'circle-radius': 4.5,
+        'circle-radius': 4.8,
         'circle-color': '#FFFFFF',
-        'circle-stroke-width': 2.2,
-        'circle-stroke-color': '#0645E8',
+        'circle-stroke-width': 2.4,
+        'circle-stroke-color': '#0952D9',
       },
     });
   }
@@ -308,22 +338,22 @@ function attachBusLayers(
         'text-optional': true,
       },
       paint: {
-        'text-color': '#111827',
+        'text-color': '#102442',
         'text-halo-color': '#FFFFFF',
-        'text-halo-width': 1.8,
+        'text-halo-width': 2,
       },
     });
   }
 
-  registerDirectionalBusIcon(map);
+  void registerRealisticBusIcons(map);
 
   if (!map.getSource(BUS_SOURCE_ID)) {
     map.addSource(BUS_SOURCE_ID, {
       type: 'geojson',
       data: geojson,
       cluster: true,
-      clusterMaxZoom: 12,
-      clusterRadius: 48,
+      clusterMaxZoom: 11.5,
+      clusterRadius: 46,
     });
   }
 
@@ -334,7 +364,7 @@ function attachBusLayers(
       source: BUS_SOURCE_ID,
       filter: ['has', 'point_count'],
       paint: {
-        'circle-color': ['step', ['get', 'point_count'], '#0645E8', 100, '#071827'],
+        'circle-color': ['step', ['get', 'point_count'], '#0952D9', 100, '#061D34'],
         'circle-radius': ['step', ['get', 'point_count'], 15, 50, 19, 250, 24],
         'circle-stroke-width': 2,
         'circle-stroke-color': '#FFFFFF',
@@ -359,7 +389,7 @@ function attachBusLayers(
     });
   }
 
-  // Selected bus halo
+  // Transparent cyan halo around selected bus
   if (!map.getLayer('bus-selected-halo')) {
     map.addLayer({
       id: 'bus-selected-halo',
@@ -367,93 +397,73 @@ function attachBusLayers(
       source: BUS_SOURCE_ID,
       filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'isSelected'], true]],
       paint: {
-        'circle-radius': 18,
-        'circle-color': 'rgba(249, 115, 22, 0.22)',
-        'circle-stroke-width': 2,
-        'circle-stroke-color': '#F97316',
+        'circle-radius': 24,
+        'circle-color': 'rgba(0, 198, 215, 0.25)',
+        'circle-stroke-width': 2.2,
+        'circle-stroke-color': '#00C6D7',
       },
     });
   }
 
-  const categoryColorExpression: maplibregl.ExpressionSpecification = [
-    'match',
-    ['get', 'busCategory'],
-    'pallevelugu',
-    '#16A34A',
-    'city_ordinary',
-    '#16A34A',
-    'express',
-    '#0952D9',
-    'metro_express',
-    '#0952D9',
-    'ultra_deluxe',
-    '#7C3AED',
-    'super_luxury',
-    '#F97316',
-    'indra',
-    '#00C6D7',
-    'metro_luxury',
-    '#00C6D7',
-    'electric',
-    '#00C6D7',
-    'garuda',
-    '#4F46E5',
-    'garuda_plus',
-    '#4F46E5',
-    'amaravathi',
-    '#D97706',
-    'vennela',
-    '#4F46E5',
-    'dolphin_cruise',
-    '#4F46E5',
-    '#0952D9',
-  ];
-
-  const busColorExpression: maplibregl.ExpressionSpecification = [
-    'case',
-    ['==', ['get', 'isSelected'], true],
-    '#F97316',
-    ['==', ['get', 'freshness'], 'fresh'],
-    categoryColorExpression,
-    ['==', ['get', 'freshness'], 'stale'],
-    '#64748B',
-    '#DC2626',
-  ];
-
-  // Unclustered vehicles without bearing (subtle circle marker)
-  if (!map.getLayer('bus-unclustered-circle')) {
+  // Unified realistic top-view miniature SVG bus layer for ALL unclustered vehicles (auto zoom-scaled)
+  if (!map.getLayer('bus-unclustered-vehicles')) {
     map.addLayer({
-      id: 'bus-unclustered-circle',
-      type: 'circle',
-      source: BUS_SOURCE_ID,
-      filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'hasBearing'], false]],
-      paint: {
-        'circle-radius': ['case', ['==', ['get', 'isSelected'], true], 8.5, 5.5],
-        'circle-color': busColorExpression,
-        'circle-stroke-width': 1.8,
-        'circle-stroke-color': '#FFFFFF',
-      },
-    });
-  }
-
-  // Unclustered directional buses with rotated category-tinted SVG glyph
-  if (!map.getLayer('bus-unclustered-directional')) {
-    map.addLayer({
-      id: 'bus-unclustered-directional',
+      id: 'bus-unclustered-vehicles',
       type: 'symbol',
       source: BUS_SOURCE_ID,
-      filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'hasBearing'], true]],
+      filter: ['!', ['has', 'point_count']],
       layout: {
-        'icon-image': BUS_ICON_ID,
-        'icon-size': ['case', ['==', ['get', 'isSelected'], true], 0.82, 0.66],
+        'icon-image': ['coalesce', ['get', 'iconId'], 'bus-svg-default'],
+        'icon-size': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          6,
+          ['case', ['==', ['get', 'isSelected'], true], 0.48, 0.34],
+          9,
+          ['case', ['==', ['get', 'isSelected'], true], 0.64, 0.48],
+          12,
+          ['case', ['==', ['get', 'isSelected'], true], 0.88, 0.68],
+          15,
+          ['case', ['==', ['get', 'isSelected'], true], 1.12, 0.9],
+          18,
+          ['case', ['==', ['get', 'isSelected'], true], 1.32, 1.1],
+        ],
         'icon-rotate': ['coalesce', ['get', 'bearing'], 0],
         'icon-rotation-alignment': 'map',
         'icon-allow-overlap': true,
       },
       paint: {
-        'icon-color': busColorExpression,
-        'icon-halo-color': '#FFFFFF',
-        'icon-halo-width': 1.5,
+        'icon-opacity': ['case', ['==', ['get', 'freshness'], 'stale'], 0.68, 1],
+      },
+    });
+  }
+
+  // Floating white category labels beside buses & service number highlight for selected bus
+  if (!map.getLayer('bus-category-labels')) {
+    map.addLayer({
+      id: 'bus-category-labels',
+      type: 'symbol',
+      source: BUS_SOURCE_ID,
+      filter: ['!', ['has', 'point_count']],
+      minzoom: 11.2,
+      layout: {
+        'text-field': [
+          'case',
+          ['==', ['get', 'isSelected'], true],
+          ['get', 'serviceBadge'],
+          ['get', 'categoryLabel'],
+        ],
+        'text-font': fontStack,
+        'text-size': ['case', ['==', ['get', 'isSelected'], true], 11.5, 10],
+        'text-offset': [1.45, 0],
+        'text-anchor': 'left',
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': ['case', ['==', ['get', 'isSelected'], true], '#0952D9', '#102442'],
+        'text-halo-color': '#FFFFFF',
+        'text-halo-width': 2.2,
       },
     });
   }
@@ -683,7 +693,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
 
       const handleVehicleClick = (event: maplibregl.MapMouseEvent) => {
         const features = map.queryRenderedFeatures(event.point, {
-          layers: ['bus-unclustered-directional', 'bus-unclustered-circle'],
+          layers: ['bus-unclustered-vehicles', 'bus-category-labels'],
         });
         const vehicleId = features[0]?.properties?.vehicleId as string | undefined;
         if (vehicleId) {
@@ -699,9 +709,9 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       };
 
       map.on('click', 'bus-clusters', handleClusterClick);
-      map.on('click', 'bus-unclustered-directional', handleVehicleClick);
-      map.on('click', 'bus-unclustered-circle', handleVehicleClick);
-      for (const layer of ['bus-clusters', 'bus-unclustered-directional', 'bus-unclustered-circle']) {
+      map.on('click', 'bus-unclustered-vehicles', handleVehicleClick);
+      map.on('click', 'bus-category-labels', handleVehicleClick);
+      for (const layer of ['bus-clusters', 'bus-unclustered-vehicles', 'bus-category-labels']) {
         map.on('mouseenter', layer, setPointer);
         map.on('mouseleave', layer, resetPointer);
       }
@@ -785,18 +795,23 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       let lastFullPushMs = -Infinity;
       let lastRouteSplitMs = -Infinity;
 
+      let activeMarkerKey = '';
       const syncSelectedMarker = (
         map: maplibregl.Map,
-        pos: { longitude: number; latitude: number; bearing: number | null } | null,
+        pos: SelectedVehiclePosition | null,
       ) => {
         if (!pos) {
           selectedMarkerRef.current?.remove();
           selectedMarkerRef.current = null;
+          activeMarkerKey = '';
           return;
         }
-        if (!selectedMarkerRef.current) {
+        const key = `${pos.vehicleId}:${pos.busCategory}:${pos.serviceLabel}`;
+        if (!selectedMarkerRef.current || activeMarkerKey !== key) {
+          selectedMarkerRef.current?.remove();
+          activeMarkerKey = key;
           selectedMarkerRef.current = new maplibregl.Marker({
-            element: createSelectedBusMarkerElement(),
+            element: createSelectedBusMarkerElement(pos.busCategory, pos.serviceLabel),
             rotationAlignment: 'map',
           });
         }
@@ -1074,12 +1089,14 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
 
       originMarkerRef.current = new maplibregl.Marker({
         element: makePin('From', originColor, effectiveEndpoints.origin.label),
+        offset: [0, 18],
       })
         .setLngLat([effectiveEndpoints.origin.longitude, effectiveEndpoints.origin.latitude])
         .addTo(map);
 
       destMarkerRef.current = new maplibregl.Marker({
         element: makePin('To', destColor, effectiveEndpoints.destination.label),
+        offset: [0, -18],
       })
         .setLngLat([
           effectiveEndpoints.destination.longitude,

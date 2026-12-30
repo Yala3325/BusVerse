@@ -13,7 +13,7 @@ export const AP_MAX_BOUNDS: [[number, number], [number, number]] = [
 ];
 
 export const MAP_STYLES: Record<ThemeMode, string> = {
-  light: 'https://tiles.openfreemap.org/styles/positron',
+  light: 'https://tiles.openfreemap.org/styles/bright',
   dark: 'https://tiles.openfreemap.org/styles/dark',
 };
 
