@@ -1,6 +1,7 @@
 """Nearby Buses, Nearby Stops, and Origin-Destination Journey Planner endpoints."""
 
 from fastapi import APIRouter, Query
+from fastapi.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.models.journey import (
@@ -272,7 +273,8 @@ async def journey_search(
     include_diag = debug and settings.app_env != "production"
 
     if is_gtfs_ready():
-        return plan_journey_detailed(
+        return await run_in_threadpool(
+            plan_journey_detailed,
             from_stop_id=from_stop,
             to_stop_id=to_stop,
             from_name=from_name,
@@ -329,7 +331,8 @@ async def journey_plan(
     snapshot = await feed_cache.get_live_vehicles()
     tu_index = feed_cache.get_cached_trip_updates_index()
     if is_gtfs_ready():
-        return plan_journey(
+        return await run_in_threadpool(
+            plan_journey,
             from_stop_id=from_stop,
             to_stop_id=to_stop,
             from_name=from_name,
