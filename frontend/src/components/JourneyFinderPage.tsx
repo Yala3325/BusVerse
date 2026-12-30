@@ -330,7 +330,7 @@ export function JourneyFinderPage({
         className="z-30 shrink-0 border-b border-bv-border bg-bv-surface px-3 py-3 sm:px-5"
       >
         <div className="mx-auto max-w-7xl">
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_auto_1fr_165px_auto] md:items-end">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_148px_auto] xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_165px_auto] md:items-end">
             <div>
               <label
                 htmlFor="jf-from-input"

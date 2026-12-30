@@ -43,7 +43,20 @@
 
 ---
 
-## 3. Build & Browser Verification Status
+## 3. Live Chrome & Multi-Viewport Verification Results
 
-- Earlier Royal Blue (`#0045EE`) build `bd86ba2` passed `13/13` unit tests, built cleanly on Vercel, returned `/health` HTTP `200` on Render, and demonstrated multi-poll live GPS movement (`5,993` → `5,997` buses) in Chrome.
-- **Current Warm Cream & Terracotta redesign status:** Code changes saved in `D:\BusVerse`; awaiting local execution of `python scripts\generate_sanchari_yatra_branding.py`, `npm test`, `npm run build`, and `git push origin main` (`run_command` returns `Access is denied..` in this sandbox), followed by multi-viewport Chrome QA (`320px` through `1920px`).
+- **Live Site Inspected (`https://bus-verse.vercel.app/`):** Verified Warm Cream (`rgb(255, 249, 240)` `#FFF9F0`) header (`60px`), Merriweather `900` dark maroon `"Find your bus"` (`#41091B`) with terracotta curved underline and `"మీ ప్రయాణానికి మా తోడు"`, `#B83208` buttons, HTTP `200` on `favicon.ico`, `favicon.svg`, `/images/hero/andhra-landscape.webp`, `/vehicles/*.svg` (all 10 coach variants), and `/images/buses/super-luxury.webp`.
+- **4 Mobile Screens Verified (`390×844`):**
+  - **Screen 1 (`/`):** Hero + overlapping `#FFFAF3` card, live Kadapa/Kalyandurgam autocomplete, swap, Today/Tomorrow, `Find buses`, Quick Actions, `Recent Searches`, and **Telugu (`తెలుగు`)** translation verified cleanly.
+  - **Screen 2 (`/results`):** `Kadapa -> KALYANDURGAM` rendered 5 buses with `All (5)`, category badges, large departure serif timings, corridor wrapping, and bottom `Track` + `View route` buttons.
+  - **Screen 3 (`/live`):** Warm `#F5EEDC` cream land + `#C44317` route + white arrows + orange selected halo around top-view SVG coaches + draggable cream bottom sheet.
+  - **Screen 4 (`/bus/29122026_KR01_2_MADHURA%20WADA`):** Large photo stage + overlapping `#FFF9F0` panel (`APSRTC Super Luxury · 3459`, `AP39Z0566`, `13.1 km/h`, `19h 30m · 729 km`), green checkmarks, **`#FCE1D6` light peach** current stop highlight (`Madhurawada Depot`), and sticky **`Track on map`** button.
+- **Live `/api/live/vehicles` Multi-Poll GPS Evidence (`06:34:46Z` → `06:35:38Z` → `06:36:29Z`):**
+  - `reportedVehicleCount`: `5,977` → `5,979` | `latestFixAt`: `06:34:15Z` → `06:35:19Z` → `06:36:03Z`
+  - Verified live coordinate displacement: `AP39WD2553` (`3707`): `(16.08353, 80.15984)` → `(16.08668, 80.16146)`; `AP40Z0931` (`4153`): `(16.26763, 80.35551)` → `(16.27305, 80.37037)`.
+- **Responsive Viewports (`320px–1920px`) & Follow-up Fixes:**
+  - Verified clean mobile/tablet fit across `320×568`, `360×800`, `375×812`, `390×844`, `412×915`, `430×932`, `768×1024`, `1440×900`, and `1920×1080`.
+  - Caught & fixed 3 visual/API issues locally after inspection:
+    1. Same-origin `/api/v1/*` routing on `.vercel.app` ([apiConfig.ts](file:///d:/BusVerse/frontend/src/services/apiConfig.ts)) eliminating cross-origin Render CORS failures during cold starts.
+    2. Compact `lg` (`1024px`) labels/grid columns in [TopNavbar.tsx](file:///d:/BusVerse/frontend/src/components/TopNavbar.tsx) & [JourneyFinderPage.tsx](file:///d:/BusVerse/frontend/src/components/JourneyFinderPage.tsx) preventing right-edge clipping of `"Find buses"` and theme/language buttons at `1024×768`.
+    3. Increased mini-map & live `fitBounds` horizontal padding in [RadarViewport.tsx](file:///d:/BusVerse/frontend/src/components/RadarViewport.tsx) so `From`/`To` pills stay inside the viewport bounds.

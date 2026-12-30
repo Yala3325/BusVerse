@@ -1081,12 +1081,12 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         const cw = container?.clientWidth ?? 0;
         const padding =
           ch > 0 && ch < 320
-            ? { top: 20, right: 24, bottom: 20, left: 24 }
+            ? { top: 28, right: 72, bottom: 28, left: 72 }
             : {
                 top: Math.max(24, Math.min(64, ch > 0 ? Math.floor(ch * 0.14) : 56)),
-                right: Math.max(84, Math.min(112, cw > 0 ? Math.floor(cw * 0.22) : 96)),
+                right: Math.max(92, Math.min(120, cw > 0 ? Math.floor(cw * 0.24) : 96)),
                 bottom: Math.max(24, Math.min(170, ch > 0 ? Math.floor(ch * 0.26) : 160)),
-                left: Math.max(20, Math.min(56, cw > 0 ? Math.floor(cw * 0.14) : 56)),
+                left: Math.max(24, Math.min(64, cw > 0 ? Math.floor(cw * 0.16) : 56)),
               };
         map.fitBounds(bounds, {
           padding,

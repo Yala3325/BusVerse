@@ -46,31 +46,32 @@ export function TopNavbar({
   onToggleLanguage,
   onToggleTheme,
 }: TopNavbarProps) {
-  const navItems: Array<{ id: NavTab; label: string; icon: typeof Navigation }> = [
-    { id: 'journey', label: t(language, 'navJourney'), icon: Navigation },
-    { id: 'radar', label: t(language, 'navRadar'), icon: Radio },
-    { id: 'explorer', label: t(language, 'navExplorer'), icon: Route },
-    { id: 'nearby', label: t(language, 'navNearby'), icon: Compass },
+  const navItems: Array<{ id: NavTab; label: string; shortLabel: string; icon: typeof Navigation }> = [
+    { id: 'journey', label: t(language, 'navJourney'), shortLabel: t(language, 'navJourney'), icon: Navigation },
+    { id: 'radar', label: t(language, 'navRadar'), shortLabel: t(language, 'mobileNavLive'), icon: Radio },
+    { id: 'explorer', label: t(language, 'navExplorer'), shortLabel: t(language, 'navExplorer'), icon: Route },
+    { id: 'nearby', label: t(language, 'navNearby'), shortLabel: t(language, 'mobileNavNearby'), icon: Compass },
     {
       id: 'saved',
       label: savedCount > 0 ? `${t(language, 'navSaved')} (${savedCount})` : t(language, 'navSaved'),
+      shortLabel: savedCount > 0 ? `${t(language, 'mobileNavSaved')} (${savedCount})` : t(language, 'mobileNavSaved'),
       icon: Bookmark,
     },
   ];
 
   return (
-    <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-[#E9DAC8] bg-[#FFF9F0] px-3 xl:px-6 text-[#360B19] shadow-sm dark:border-bv-border dark:bg-bv-surface dark:text-bv-text">
+    <header className="sticky top-0 z-40 flex h-16 w-full shrink-0 items-center justify-between gap-1.5 xl:gap-2 border-b border-[#E9DAC8] bg-[#FFF9F0] px-2.5 xl:px-6 text-[#360B19] shadow-sm dark:border-bv-border dark:bg-bv-surface dark:text-bv-text">
       <button
         type="button"
         onClick={() => onSelectTab('journey')}
-        className="shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83208] rounded-lg"
+        className="min-w-0 shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83208] rounded-lg"
       >
         <BrandLogo language={language} theme={theme} />
       </button>
 
       {/* Desktop Navigation Tabs */}
       <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-0.5 xl:gap-1 min-w-0">
-        {navItems.map(({ id, label, icon: Icon }) => {
+        {navItems.map(({ id, label, shortLabel, icon: Icon }) => {
           const active = activeTab === id;
           return (
             <button
@@ -78,14 +79,15 @@ export function TopNavbar({
               type="button"
               onClick={() => onSelectTab(id)}
               aria-current={active ? 'page' : undefined}
-              className={`inline-flex h-10 xl:h-11 items-center gap-1 xl:gap-1.5 rounded-[12px] px-2.5 xl:px-3.5 text-[11px] xl:text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex h-10 xl:h-11 items-center gap-1 xl:gap-1.5 rounded-[12px] px-2 xl:px-3.5 text-[11px] xl:text-xs font-semibold transition-colors whitespace-nowrap ${
                 active
                   ? 'bg-[#B83208] text-white'
                   : 'text-[#360B19] dark:text-[#FFF9F0] hover:bg-[#FCE1D6] hover:text-[#B83208] dark:hover:bg-white/10'
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{label}</span>
+              <span className="xl:hidden">{shortLabel}</span>
+              <span className="hidden xl:inline">{label}</span>
             </button>
           );
         })}

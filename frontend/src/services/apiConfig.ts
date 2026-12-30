@@ -12,11 +12,15 @@ const isLocalDevHost =
  */
 export const LIVE_API_BASE = '';
 
+const isVercelHost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname.endsWith('.vercel.app') || window.location.hostname === 'bus-verse.vercel.app');
+
 const resolvedBackendBase = import.meta.env.DEV
   ? isLoopbackUrl || !isLocalDevHost
     ? ''
     : envBase
-  : isLoopbackUrl
+  : isLoopbackUrl || isVercelHost
     ? ''
     : envBase;
 
