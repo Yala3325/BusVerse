@@ -1,0 +1,231 @@
+import {
+  ArrowLeft,
+  ChevronRight,
+  History,
+  Info,
+  Languages,
+  Moon,
+  Sun,
+  Trash2,
+} from 'lucide-react';
+import { BrandLogo } from '@/components/BrandLogo';
+import { EmptyState } from '@/components/StateViews';
+import type { Language, RecentJourneySearch, ThemeMode } from '@/types/transit';
+import { t } from '@/utils/i18n';
+
+interface MobileRecentSearchesPageProps {
+  language: Language;
+  recentJourneys: RecentJourneySearch[];
+  onBack: () => void;
+  onSelectJourney: (entry: RecentJourneySearch) => void;
+  onClearAll: () => void;
+}
+
+export function MobileRecentSearchesPage({
+  language,
+  recentJourneys,
+  onBack,
+  onSelectJourney,
+  onClearAll,
+}: MobileRecentSearchesPageProps) {
+  return (
+    <div className="min-h-[calc(100dvh-60px)] bg-bv-bg pb-10">
+      <div className="flex items-center justify-between gap-2 border-b border-bv-border bg-bv-surface px-3.5 py-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] text-bv-text"
+          >
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <h1 className="truncate text-lg font-bold text-bv-text">
+            {language === 'te' ? 'ఇటీవలి శోధనలు' : 'Recent Searches'}
+          </h1>
+        </div>
+        {recentJourneys.length > 0 && (
+          <button
+            type="button"
+            onClick={onClearAll}
+            className="inline-flex min-h-[40px] items-center gap-1 rounded-[10px] border border-bv-border px-2.5 text-xs font-semibold text-[#DC2626]"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{language === 'te' ? 'క్లియర్' : 'Clear'}</span>
+          </button>
+        )}
+      </div>
+
+      <div className="mx-auto max-w-lg px-4 pt-4">
+        {recentJourneys.length === 0 ? (
+          <EmptyState
+            title={language === 'te' ? 'ఇటీవలి శోధనలు లేవు' : 'No recent journeys yet'}
+            body={
+              language === 'te'
+                ? 'మీరు వెతికిన మార్గాలు త్వరిత పునఃశోధన కోసం ఇక్కడ కనిపిస్తాయి.'
+                : 'Journeys you search on the homepage appear here for one-tap access.'
+            }
+            icon={<History className="h-5 w-5" aria-hidden="true" />}
+          />
+        ) : (
+          <ul className="space-y-2.5">
+            {recentJourneys.map((item, idx) => (
+              <li key={`${item.fromQuery}-${item.toQuery}-${idx}`}>
+                <button
+                  type="button"
+                  onClick={() => onSelectJourney(item)}
+                  className="flex min-h-[60px] w-full items-center justify-between gap-3 rounded-[16px] border border-bv-border bg-bv-surface p-3.5 text-left shadow-sm hover:border-[#0952D9]"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[15px] font-bold text-bv-text">
+                      {item.fromQuery} → {item.toQuery}
+                    </p>
+                    <p className="mt-0.5 text-xs text-bv-muted">
+                      {new Date(item.searchedAt).toLocaleString([], {
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </p>
+                  </div>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#0952D9]" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface MobileSettingsPageProps {
+  language: Language;
+  theme: ThemeMode;
+  onBack: () => void;
+  onToggleLanguage: () => void;
+  onToggleTheme: () => void;
+}
+
+export function MobileSettingsPage({
+  language,
+  theme,
+  onBack,
+  onToggleLanguage,
+  onToggleTheme,
+}: MobileSettingsPageProps) {
+  return (
+    <div className="min-h-[calc(100dvh-60px)] bg-bv-bg pb-10">
+      <div className="flex items-center gap-2 border-b border-bv-border bg-bv-surface px-3.5 py-2.5">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Back"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] text-bv-text"
+        >
+          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+        </button>
+        <h1 className="text-lg font-bold text-bv-text">
+          {language === 'te' ? 'సెట్టింగ్‌లు' : 'Settings'}
+        </h1>
+      </div>
+
+      <div className="mx-auto max-w-lg px-4 pt-4 space-y-3">
+        <div className="rounded-[16px] border border-bv-border bg-bv-surface p-4 shadow-sm flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Languages className="h-5 w-5 shrink-0 text-[#0952D9]" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-bv-text">
+                {language === 'te' ? 'భాష' : 'Language'}
+              </p>
+              <p className="text-xs text-bv-muted">English / తెలుగు</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleLanguage}
+            className="min-h-[44px] rounded-[12px] bg-[#0952D9] px-3.5 text-xs font-bold text-white"
+          >
+            {language === 'en' ? 'Switch to తెలుగు' : 'Switch to English'}
+          </button>
+        </div>
+
+        <div className="rounded-[16px] border border-bv-border bg-bv-surface p-4 shadow-sm flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {theme === 'dark' ? (
+              <Moon className="h-5 w-5 shrink-0 text-[#00C6D7]" aria-hidden="true" />
+            ) : (
+              <Sun className="h-5 w-5 shrink-0 text-[#F97316]" aria-hidden="true" />
+            )}
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-bv-text">
+                {language === 'te' ? 'థీమ్' : 'Appearance'}
+              </p>
+              <p className="text-xs text-bv-muted">
+                {theme === 'dark' ? 'Dark mode' : 'Light mode (default)'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="min-h-[44px] rounded-[12px] border border-bv-border bg-bv-bg px-3.5 text-xs font-bold text-bv-text"
+          >
+            {theme === 'dark' ? 'Use Light' : 'Use Dark'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface MobileAboutPageProps {
+  language: Language;
+  onBack: () => void;
+  onOpenAttribution: () => void;
+}
+
+export function MobileAboutPage({ language, onBack, onOpenAttribution }: MobileAboutPageProps) {
+  return (
+    <div className="min-h-[calc(100dvh-60px)] bg-bv-bg pb-10">
+      <div className="flex items-center gap-2 border-b border-bv-border bg-bv-surface px-3.5 py-2.5">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Back"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] text-bv-text"
+        >
+          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+        </button>
+        <h1 className="text-lg font-bold text-bv-text">
+          {language === 'te' ? 'బస్‌వర్స్ గురించి' : 'About BusVerse'}
+        </h1>
+      </div>
+
+      <div className="mx-auto max-w-lg px-4 pt-4 space-y-4">
+        <section className="rounded-[16px] border border-bv-border bg-bv-surface p-5 shadow-sm space-y-3">
+          <div className="inline-block rounded-xl bg-[#061D34] px-3 py-2">
+            <BrandLogo language={language} onDarkHeader />
+          </div>
+          <p className="text-[15px] leading-relaxed text-bv-text">
+            {language === 'te'
+              ? 'బస్‌వర్స్ అనేది ఆంధ్రప్రదేశ్ అంతటా ఉన్న APSRTC బస్సుల అసలు GPS స్థానాలు, రూట్ సమయాలు మరియు వర్గం ఫోటోలను చూపించే స్వతంత్ర ప్రయాణ సహాయక వేదిక.'
+              : 'BusVerse is an independent, passenger-first APSRTC transit platform providing real-time GPS tracking, verified GTFS timetables, and genuine service-category details across Andhra Pradesh.'}
+          </p>
+          <p className="text-xs leading-relaxed text-bv-muted">
+            Every live bus marker reflects verified GPS telemetry via Reclaim.city (ODbL v1.0). BusVerse never generates mock vehicles, synthetic arrivals, or guessed service types.
+          </p>
+          <button
+            type="button"
+            onClick={onOpenAttribution}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#0952D9] text-sm font-bold text-white"
+          >
+            <Info className="h-4 w-4" aria-hidden="true" />
+            <span>{t(language, 'attributionButton')}</span>
+          </button>
+        </section>
+      </div>
+    </div>
+  );
+}

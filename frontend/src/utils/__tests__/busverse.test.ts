@@ -1,6 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { reevaluateSnapshotFreshness } from '@/hooks/useLiveVehicles';
-import { getAsiaKolkataTodayIso, parseMobileLocation } from '@/hooks/useMobileRouter';
+import {
+  getAsiaKolkataTodayIso,
+  getAsiaKolkataTomorrowIso,
+  parseMobileLocation,
+} from '@/hooks/useMobileRouter';
+import {
+  getBusAmenities,
+  getBusBadgeColor,
+  getBusCategory,
+  getBusImage,
+  normalizeBusType,
+} from '@/utils/busCategories';
 import { checkVercelLiveHealth, fetchLiveVehicles } from '@/services/liveApi';
 import type { VehicleObservation } from '@/types/transit';
 import {
@@ -110,7 +121,7 @@ describe('BusVerse core frontend utilities', () => {
       expect(t('en', key).length).toBeGreaterThan(0);
       expect(t('te', key).length).toBeGreaterThan(0);
     }
-    expect(getCategoryLabel('te', 'pallevelugu')).toBe('పల్లెవెలుగు');
+    expect(getCategoryLabel('te', 'pallevelugu')).toBe('పల్లె వెలుగు');
   });
 
   it('snaps nearby GPS points onto verified route geometry and computes progress', () => {
@@ -428,7 +439,7 @@ describe('BusVerse core frontend utilities', () => {
     expect(failover.vehicles[0].speedKmh).toBe(42);
   });
 
-  it('parses mobile website routes (/ , /results, /live, /bus/:id) and IST date cleanly', () => {
+  it('parses mobile website routes (/ , /results, /live, /bus/:id, /recent, /settings, /about) and IST dates', () => {
     expect(parseMobileLocation('/', '').page).toBe('home');
     const results = parseMobileLocation('/results', '?from=6021&to=6361&date=2026-12-29');
     expect(results.page).toBe('results');
@@ -436,6 +447,32 @@ describe('BusVerse core frontend utilities', () => {
     expect(parseMobileLocation('/live', '?bus=V_123').busId).toBe('V_123');
     expect(parseMobileLocation('/bus/AP39Z0824', '').page).toBe('bus');
     expect(parseMobileLocation('/bus/AP39Z0824', '').busId).toBe('AP39Z0824');
+    expect(parseMobileLocation('/recent', '').page).toBe('recent');
+    expect(parseMobileLocation('/settings', '').page).toBe('settings');
+    expect(parseMobileLocation('/about', '').page).toBe('about');
     expect(getAsiaKolkataTodayIso()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(getAsiaKolkataTomorrowIso()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('normalizes verified APSRTC bus categories, images, badges, and amenities without guessing', () => {
+    expect(normalizeBusType('PALLEVELUGU')).toBe('pallevelugu');
+    expect(normalizeBusType('PALLE VELUGU')).toBe('pallevelugu');
+    expect(normalizeBusType('SUPERLUXURY')).toBe('super_luxury');
+    expect(normalizeBusType('AMARAVATHI MULTIAXLE AC')).toBe('amaravathi');
+    expect(normalizeBusType('GARUDA PLUS')).toBe('garuda_plus');
+    expect(normalizeBusType('DOLPHIN CRUISE MULTIAXLE AC')).toBe('dolphin_cruise');
+    expect(normalizeBusType('METRO EXPRESS')).toBe('metro_express');
+    expect(normalizeBusType('CITY ORDINARY')).toBe('city_ordinary');
+    // Unrecognized 1-char provider codes must never be guessed
+    expect(normalizeBusType('Y')).toBe('unclassified');
+    expect(getBusCategory('unclassified')).toBe('Service type unavailable');
+    expect(getBusImage('pallevelugu')).toBe('/images/buses/palle-velugu.webp');
+    expect(getBusImage('express', 'SAPTAGIRI EXPRESS')).toBe('/images/buses/sapthagiri-express.webp');
+    expect(getBusImage('night_rider')).toBe('/images/buses/default.webp');
+    expect(getBusBadgeColor('pallevelugu').markerHex).toBe('#16A34A');
+    expect(getBusBadgeColor('express').markerHex).toBe('#0952D9');
+    expect(getBusAmenities('indra', true, 41).acLabel).toBe('AC');
+    expect(getBusAmenities('pallevelugu', false, 55).acLabel).toBe('Non-AC');
+    expect(getBusAmenities('unclassified', null, null).acLabel).toBeNull();
   });
 });

@@ -3,27 +3,31 @@
 @tailwind utilities;
 
 :root {
-  --bv-bg-primary: #F5F7FA;
+  --bv-header: #061D34;
+  --bv-bg-primary: #F4F7FB;
   --bv-bg-secondary: #FFFFFF;
-  --bv-accent-primary: #0645E8;
-  --bv-accent-secondary: #00B8CF;
-  --bv-text-main: #111827;
+  --bv-accent-primary: #0952D9;
+  --bv-accent-secondary: #00C6D7;
+  --bv-text-main: #102442;
   --bv-text-muted: #64748B;
-  --bv-warning: #D97706;
+  --bv-warning: #F97316;
   --bv-error: #DC2626;
-  --bv-border: #E2E8F0;
+  --bv-live: #16A34A;
+  --bv-border: #DCE5F0;
 }
 
 html.dark {
+  --bv-header: #061D34;
   --bv-bg-primary: #071827;
   --bv-bg-secondary: #0F2336;
-  --bv-accent-primary: #00B8CF;
+  --bv-accent-primary: #00C6D7;
   --bv-accent-secondary: #38BDF8;
   --bv-text-main: #F1F5F9;
   --bv-text-muted: #94A3B8;
   --bv-warning: #F59E0B;
   --bv-error: #EF4444;
-  --bv-border: rgba(226, 232, 240, 0.16);
+  --bv-live: #22C55E;
+  --bv-border: rgba(220, 229, 240, 0.18);
 }
 
 body {
@@ -34,15 +38,7 @@ body {
   color: var(--bv-text-main);
   font-family: 'Inter', 'Noto Sans Telugu', system-ui, -apple-system, sans-serif;
   font-variant-numeric: tabular-nums;
-}
-
-@media (max-width: 1023px) {
-  :root:not(.dark) {
-    --bv-bg-primary: #F8FAFC;
-    --bv-text-main: #0B1534;
-    --bv-text-muted: #475569;
-    --bv-border: #CBD5E1;
-  }
+  -webkit-tap-highlight-color: transparent;
 }
 
 .no-scrollbar::-webkit-scrollbar {

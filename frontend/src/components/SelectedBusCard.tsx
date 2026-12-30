@@ -11,8 +11,10 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
+import { BusPhoto } from '@/components/BusPhoto';
 import type { DelayPrediction, Language, RouteDetail, VehicleObservation } from '@/types/transit';
-import { getCategoryLabel, t } from '@/utils/i18n';
+import { getBusAmenities, getBusBadgeColor, getBusCategory, normalizeBusType } from '@/utils/busCategories';
+import { t } from '@/utils/i18n';
 import { computeTripProgress } from '@/utils/roadMatch';
 
 interface SelectedBusCardProps {
@@ -71,8 +73,12 @@ export function SelectedBusCard({
         : busRoute?.route.longName || unknown;
 
   const speedText = bus.speedKmh !== null ? `${bus.speedKmh.toFixed(1)} km/h` : unknown;
-  const categoryText =
-    bus.busCategory === 'unclassified' ? unknown : getCategoryLabel(language, bus.busCategory);
+  const normCategory = normalizeBusType(bus.rawServiceType ?? bus.busCategory, {
+    electric: bus.busCategory === 'electric',
+  });
+  const categoryText = getBusCategory(normCategory, language);
+  const badgeStyle = getBusBadgeColor(normCategory);
+  const amenities = getBusAmenities(normCategory, bus.ac, bus.seatsTotal, language);
   const lastUpdateText = formatGpsTime(bus.observedAt, unknown);
 
   const isOutdatedLocation =
@@ -102,26 +108,44 @@ export function SelectedBusCard({
   return (
     <section
       aria-label={t(language, 'selectedBusTitle')}
-      className="w-full max-w-[380px] rounded-xl border border-bv-border bg-bv-surface p-3.5 shadow-lg text-bv-text"
+      className="w-full max-w-[390px] rounded-[16px] border border-bv-border bg-bv-surface p-3.5 shadow-lg text-bv-text"
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex max-w-[120px] truncate items-center rounded bg-[#F97316] px-1.5 py-0.5 text-[11px] font-bold text-white">
-              {serviceShort}
-            </span>
-            <h3 className="truncate text-sm font-bold text-bv-text">
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <BusPhoto
+            category={normCategory}
+            rawServiceType={bus.rawServiceType}
+            language={language}
+            className="h-14 w-14 shrink-0 rounded-[10px]"
+          />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex max-w-[120px] truncate items-center rounded bg-[#F97316] px-1.5 py-0.5 text-[11px] font-bold text-white">
+                {serviceShort}
+              </span>
+              <span
+                className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${badgeStyle.bg} ${badgeStyle.text} ${badgeStyle.border}`}
+              >
+                {categoryText}
+              </span>
+              {amenities.acLabel && (
+                <span className="rounded border border-bv-border bg-bv-bg px-1.5 py-0.5 text-[10px] font-semibold text-bv-muted">
+                  {amenities.acLabel}
+                </span>
+              )}
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${freshnessBadge.cls}`}
+              >
+                {freshnessBadge.label}
+              </span>
+            </div>
+            <p className="mt-1 truncate text-xs font-bold text-bv-text">
               {bus.registrationNumber ?? bus.depot ?? unknown}
-            </h3>
-            <span
-              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${freshnessBadge.cls}`}
-            >
-              {freshnessBadge.label}
-            </span>
+            </p>
+            <p className="truncate text-xs font-medium text-bv-muted" title={routeOriginDest}>
+              {routeOriginDest}
+            </p>
           </div>
-          <p className="mt-1 truncate text-xs font-medium text-bv-text" title={routeOriginDest}>
-            {routeOriginDest}
-          </p>
         </div>
 
         <button

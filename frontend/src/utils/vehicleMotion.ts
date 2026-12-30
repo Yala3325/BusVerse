@@ -218,6 +218,7 @@ export class VehicleMotionEngine {
         v.observedAt !== null && prev.observedAt !== null && v.observedAt !== prev.observedAt;
       const shapeJustBound = !prev.isRoadMatched && isRoadMatched;
       const distGpsMeters = haversineMeters(prev.gpsLon, prev.gpsLat, v.longitude, v.latitude);
+      const hasNewFix = timestampAdvanced || distGpsMeters >= MIN_STEP_METERS;
 
       // Retain genuine GPS telemetry separately
       prev.gpsLon = v.longitude;
@@ -265,7 +266,7 @@ export class VehicleMotionEngine {
           prev.displayedArcMeters = matchedArc;
           prev.blendOffsetMeters = 0;
           prev.anchorPerfMs = now;
-        } else if (timestampAdvanced) {
+        } else if (hasNewFix) {
           const deltaArc = matchedArc - curArc;
           if (
             Math.abs(deltaArc) > MAX_PLAUSIBLE_JUMP_METERS ||
@@ -305,7 +306,7 @@ export class VehicleMotionEngine {
       prev.arcLengths = null;
       prev.fallbackBearing = v.bearing;
 
-      if (timestampAdvanced && distGpsMeters >= MIN_STEP_METERS) {
+      if (hasNewFix && distGpsMeters >= MIN_STEP_METERS) {
         if (distGpsMeters > MAX_PLAUSIBLE_JUMP_METERS) {
           prev.fallbackFromLon = v.longitude;
           prev.fallbackFromLat = v.latitude;
@@ -517,6 +518,7 @@ export class VehicleMotionEngine {
         },
         properties: {
           vehicleId: v.vehicleId,
+          busCategory: v.busCategory,
           freshness: v.freshness,
           bearing: bearing ?? 0,
           hasBearing: bearing !== null,

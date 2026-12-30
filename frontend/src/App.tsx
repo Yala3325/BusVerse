@@ -26,6 +26,11 @@ import {
 } from '@/components/mobile/MobileJourneySearchPage';
 import { MobileLiveMapPage } from '@/components/mobile/MobileLiveMapPage';
 import { MobileSearchResultsPage } from '@/components/mobile/MobileSearchResultsPage';
+import {
+  MobileAboutPage,
+  MobileRecentSearchesPage,
+  MobileSettingsPage,
+} from '@/components/mobile/MobileSecondaryPages';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useLiveVehicles } from '@/hooks/useLiveVehicles';
 import {
@@ -33,6 +38,7 @@ import {
   useIsDesktop,
   useMobileRouter,
 } from '@/hooks/useMobileRouter';
+import { useRecentSearches } from '@/hooks/useRecentSearches';
 import { useSavedItems } from '@/hooks/useSavedItems';
 import { useTheme } from '@/hooks/useTheme';
 import { fetchDelayPrediction } from '@/services/predictApi';
@@ -82,6 +88,13 @@ export function App() {
   const [theme, toggleTheme] = useTheme();
   const [language, toggleLanguage] = useLanguage();
   const { items: savedItems, removeItem, toggleItem } = useSavedItems();
+  const {
+    recentJourneys,
+    recentStops,
+    recordJourney,
+    recordStop,
+    clearRecentJourneys,
+  } = useRecentSearches();
   const {
     vehicles,
     feedStatus,
@@ -447,7 +460,23 @@ export function App() {
     connectionState === 'degraded' ||
     connectionState === 'reconnecting';
 
-  // Mobile (<1024px) Dedicated 4-Page Flow (No Bottom Nav, No Map on /)
+  const handleToggleSaveLeg = (leg: JourneyLeg) => {
+    if (leg.liveVehicleId) {
+      const liveMatch = vehicles.find((v) => v.vehicleId === leg.liveVehicleId);
+      if (liveMatch) {
+        handleToggleSaveBus(liveMatch);
+        return;
+      }
+    }
+    toggleItem({
+      id: `route:${leg.routeId}`,
+      kind: 'route',
+      label: leg.serviceNumber || leg.shortName || `${leg.fromStopName} → ${leg.toStopName}`,
+      subtitle: `${leg.fromStopName} → ${leg.toStopName}`,
+    });
+  };
+
+  // Mobile (<1024px) Dedicated Responsive Flow
   if (!isDesktop) {
     const mobileFromId =
       mobileRoute.params.get('from') ??
@@ -472,7 +501,7 @@ export function App() {
 
     return (
       <MotionConfig reducedMotion="user">
-        <div className="min-h-dvh w-full bg-[#F8FAFC] text-[#0B1534]">
+        <div className="min-h-dvh w-full bg-bv-bg text-bv-text">
           <MobileHeader
             language={language}
             activePage={mobileRoute.page}
@@ -486,8 +515,19 @@ export function App() {
               <MobileJourneySearchPage
                 language={language}
                 draft={mobileDraft}
+                recentJourneys={recentJourneys}
+                recentStops={recentStops}
+                savedCount={savedItems.length}
                 onUpdateDraft={setMobileDraft}
                 onSubmitSearch={(resolved) => {
+                  if (resolved.fromStop) recordStop(resolved.fromStop);
+                  if (resolved.toStop) recordStop(resolved.toStop);
+                  recordJourney({
+                    fromQuery: resolved.fromStop?.stopName ?? resolved.fromQuery,
+                    toQuery: resolved.toStop?.stopName ?? resolved.toQuery,
+                    fromStopId: resolved.fromStop?.stopId ?? null,
+                    toStopId: resolved.toStop?.stopId ?? null,
+                  });
                   const qs = new URLSearchParams({
                     from: resolved.fromStop?.stopId ?? resolved.fromQuery,
                     to: resolved.toStop?.stopId ?? resolved.toQuery,
@@ -499,6 +539,8 @@ export function App() {
                 }}
                 onOpenLiveMap={() => mobileNavigate('/live')}
                 onOpenNearbyStops={() => mobileNavigate('/nearby')}
+                onOpenSavedBuses={() => mobileNavigate('/saved')}
+                onOpenRecentJourneys={() => mobileNavigate('/recent')}
               />
             )}
 
@@ -511,9 +553,11 @@ export function App() {
                 toName={mobileToName}
                 journeyDate={mobileDate}
                 vehicles={vehicles}
+                savedItems={savedItems}
                 onBack={() => mobileGoBack('/')}
                 onEditSearch={() => mobileNavigate('/')}
                 onTrackBus={handleMobileTrackLeg}
+                onToggleSaveLeg={handleToggleSaveLeg}
                 onOpenBusDetails={(busId, leg) => {
                   if (leg) {
                     handleTrackLiveJourneyBus(busId, leg.tripId, leg.routeId);
@@ -533,9 +577,12 @@ export function App() {
                 frontendErrorKind={frontendErrorKind}
                 nextReconnectInSec={nextReconnectInSec}
                 searchQuery={searchQuery}
+                selectedCategories={selectedCategories}
+                viewMode={viewMode}
                 vehicles={vehicles}
                 filteredVehicles={filteredVehicles}
                 selectedBus={selectedBus}
+                selectedBusRoute={selectedBusRoute}
                 routeOverlay={routeOverlay}
                 routeFitToken={routeFitToken}
                 isFollowing={isFollowing}
@@ -543,11 +590,19 @@ export function App() {
                 statusMessage={mapHint}
                 mapRef={mapRef}
                 onSearchChange={setSearchQuery}
+                onToggleCategory={toggleCategory}
+                onClearCategories={() => setSelectedCategories([])}
+                onToggleViewMode={() => setViewMode((prev) => (prev === '2d' ? '3d' : '2d'))}
                 onSelectBus={handleSelectBus}
                 onSelectBusById={handleSelectBusById}
                 onSelectRoute={(r) => void handleSelectRoute(r)}
                 onSelectStop={handleSelectStop}
                 onLocate={handleLocate}
+                onResetMap={() => {
+                  setIsFollowing(false);
+                  setMapHint(null);
+                  mapRef.current?.resetView();
+                }}
                 onStopFollowing={() => setIsFollowing(false)}
                 onToggleFollow={() => setIsFollowing((prev) => !prev)}
                 onClearRouteOverlay={handleClearRouteOverlay}
@@ -586,20 +641,22 @@ export function App() {
             )}
 
             {(mobileRoute.page === 'nearby' || mobileRoute.page === 'saved') && (
-              <div className="min-h-[calc(100dvh-56px)] bg-[#F8FAFC]">
-                <div className="flex items-center gap-2 border-b border-[#CBD5E1] bg-white px-3.5 py-2.5">
+              <div className="min-h-[calc(100dvh-60px)] bg-bv-bg">
+                <div className="flex items-center gap-2 border-b border-bv-border bg-bv-surface px-3.5 py-2.5">
                   <button
                     type="button"
                     onClick={() => mobileGoBack('/')}
                     aria-label="Back"
-                    className="flex h-11 w-11 items-center justify-center rounded-lg text-[#0B1534]"
+                    className="flex h-11 w-11 items-center justify-center rounded-[12px] text-bv-text"
                   >
                     <ArrowLeft className="h-5 w-5" aria-hidden="true" />
                   </button>
-                  <h1 className="text-base font-bold text-[#0B1534]">
+                  <h1 className="text-lg font-bold text-bv-text">
                     {mobileRoute.page === 'nearby'
                       ? t(language, 'navNearby')
-                      : t(language, 'navSaved')}
+                      : language === 'te'
+                        ? 'సేవ్ చేసిన బస్సులు'
+                        : 'Saved Buses'}
                   </h1>
                 </div>
                 <WorkspacePanels
@@ -632,6 +689,50 @@ export function App() {
                   onSelectSavedItem={handleSelectSavedItem}
                 />
               </div>
+            )}
+
+            {mobileRoute.page === 'recent' && (
+              <MobileRecentSearchesPage
+                language={language}
+                recentJourneys={recentJourneys}
+                onBack={() => mobileGoBack('/')}
+                onClearAll={clearRecentJourneys}
+                onSelectJourney={(item) => {
+                  const today = getAsiaKolkataTodayIso();
+                  const qs = new URLSearchParams({
+                    from: item.fromStopId ?? item.fromQuery,
+                    to: item.toStopId ?? item.toQuery,
+                    fromName: item.fromQuery,
+                    toName: item.toQuery,
+                    date: today,
+                  });
+                  setMobileDraft((prev) => ({
+                    ...prev,
+                    fromQuery: item.fromQuery,
+                    toQuery: item.toQuery,
+                    journeyDate: today,
+                  }));
+                  mobileNavigate(`/results?${qs.toString()}`);
+                }}
+              />
+            )}
+
+            {mobileRoute.page === 'settings' && (
+              <MobileSettingsPage
+                language={language}
+                theme={theme}
+                onBack={() => mobileGoBack('/')}
+                onToggleLanguage={toggleLanguage}
+                onToggleTheme={toggleTheme}
+              />
+            )}
+
+            {mobileRoute.page === 'about' && (
+              <MobileAboutPage
+                language={language}
+                onBack={() => mobileGoBack('/')}
+                onOpenAttribution={() => setAttributionOpen(true)}
+              />
             )}
           </main>
 

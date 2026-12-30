@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-export type MobilePageKind = 'home' | 'results' | 'live' | 'bus' | 'nearby' | 'saved';
+export type MobilePageKind =
+  | 'home'
+  | 'results'
+  | 'live'
+  | 'bus'
+  | 'nearby'
+  | 'saved'
+  | 'recent'
+  | 'settings'
+  | 'about';
 
 export interface MobileRouteState {
   page: MobilePageKind;
@@ -9,24 +18,36 @@ export interface MobileRouteState {
   fullPath: string;
 }
 
-/**
- * Returns today's YYYY-MM-DD calendar date in Asia/Kolkata (IST).
- */
-export function getAsiaKolkataTodayIso(): string {
+function formatDateInIst(offsetDays = 0): string {
+  const targetMs = Date.now() + offsetDays * 86_400_000;
   try {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Kolkata',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
-    }).format(new Date());
+    }).format(new Date(targetMs));
   } catch {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
+    const dt = new Date(targetMs);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
   }
+}
+
+/**
+ * Returns today's YYYY-MM-DD calendar date in Asia/Kolkata (IST).
+ */
+export function getAsiaKolkataTodayIso(): string {
+  return formatDateInIst(0);
+}
+
+/**
+ * Returns tomorrow's YYYY-MM-DD calendar date in Asia/Kolkata (IST).
+ */
+export function getAsiaKolkataTomorrowIso(): string {
+  return formatDateInIst(1);
 }
 
 export function parseMobileLocation(pathname: string, search: string): MobileRouteState {
@@ -59,6 +80,15 @@ export function parseMobileLocation(pathname: string, search: string): MobileRou
   if (cleanPath === '/saved') {
     return { page: 'saved', busId: null, params, fullPath: `${cleanPath}${search}` };
   }
+  if (cleanPath === '/recent') {
+    return { page: 'recent', busId: null, params, fullPath: `${cleanPath}${search}` };
+  }
+  if (cleanPath === '/settings') {
+    return { page: 'settings', busId: null, params, fullPath: `${cleanPath}${search}` };
+  }
+  if (cleanPath === '/about') {
+    return { page: 'about', busId: null, params, fullPath: `${cleanPath}${search}` };
+  }
   return { page: 'home', busId: null, params, fullPath: `/${search}` };
 }
 
@@ -82,9 +112,11 @@ export function useIsDesktop(): boolean {
 }
 
 /**
- * Native History API router supporting back/forward buttons, deep links, and full page refreshes.
+ * Native History API router supporting back/forward buttons, deep links,
+ * full page refreshes, and scroll position restoration on Back.
  */
 export function useMobileRouter() {
+  const scrollCacheRef = useRef<Map<string, number>>(new Map());
   const [route, setRoute] = useState<MobileRouteState>(() =>
     typeof window !== 'undefined'
       ? parseMobileLocation(window.location.pathname, window.location.search)
@@ -93,13 +125,23 @@ export function useMobileRouter() {
 
   useEffect(() => {
     const handlePopState = () => {
-      setRoute(parseMobileLocation(window.location.pathname, window.location.search));
+      const next = parseMobileLocation(window.location.pathname, window.location.search);
+      setRoute(next);
+      const savedY = scrollCacheRef.current.get(next.fullPath);
+      if (typeof savedY === 'number') {
+        window.requestAnimationFrame(() => {
+          window.scrollTo({ top: savedY, behavior: 'instant' as ScrollBehavior });
+        });
+      }
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
   const navigate = useCallback((to: string, options?: { replace?: boolean }) => {
+    const currentKey = `${window.location.pathname}${window.location.search}`;
+    scrollCacheRef.current.set(currentKey, window.scrollY);
+
     const targetUrl = new URL(to, window.location.origin);
     const nextPath = `${targetUrl.pathname}${targetUrl.search}`;
     if (options?.replace) {

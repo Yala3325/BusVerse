@@ -91,12 +91,23 @@ for _group in _TOWN_ALIAS_GROUPS:
         _ALIAS_MAP[_token] = _group
 
 _CATEGORY_KEYWORDS: list[tuple[str, str]] = [
-    ("amaravathi", "amaravathi"),
+    ("garuda plus", "garuda_plus"),
     ("garuda", "garuda"),
+    ("amaravathi", "amaravathi"),
+    ("amaravati", "amaravathi"),
+    ("vennela", "vennela"),
+    ("dolphin", "dolphin_cruise"),
     ("indra", "indra"),
+    ("metro luxury", "metro_luxury"),
+    ("green metro", "metro_luxury"),
+    ("metro express", "metro_express"),
+    ("city ordinary", "city_ordinary"),
+    ("night rider", "night_rider"),
     ("super luxury", "super_luxury"),
     ("ultra deluxe", "ultra_deluxe"),
+    ("palle velugu", "pallevelugu"),
     ("pallevelugu", "pallevelugu"),
+    ("telugu velugu", "pallevelugu"),
     ("electric", "electric"),
     ("express", "express"),
 ]

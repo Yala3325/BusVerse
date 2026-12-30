@@ -28,13 +28,28 @@ export type FrontendErrorKind =
 export type BusCategory =
   | 'pallevelugu'
   | 'express'
-  | 'super_luxury'
   | 'ultra_deluxe'
+  | 'super_luxury'
   | 'indra'
   | 'garuda'
+  | 'garuda_plus'
   | 'amaravathi'
+  | 'night_rider'
+  | 'metro_express'
+  | 'city_ordinary'
+  | 'vennela'
+  | 'dolphin_cruise'
+  | 'metro_luxury'
   | 'electric'
   | 'unclassified';
+
+export interface RecentJourneySearch {
+  fromQuery: string;
+  toQuery: string;
+  fromStopId: string | null;
+  toStopId: string | null;
+  searchedAt: string;
+}
 
 export interface FeedStatus {
   state: 'online' | 'degraded' | 'unavailable';
@@ -69,11 +84,14 @@ export interface VehicleObservation {
   routeId: string | null;
   serviceNumber: string | null;
   busCategory: BusCategory;
+  rawServiceType?: string | null;
   ac: boolean | null;
   lowFloor?: boolean | null;
   operator?: string | null;
   vehicleStatus?: string | null;
   depot: string | null;
+  seatsFree?: number | null;
+  seatsTotal?: number | null;
   latitude: number | null;
   longitude: number | null;
   bearing: number | null;

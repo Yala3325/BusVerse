@@ -29,14 +29,21 @@ export interface ProjectedStop3D {
 
 const CATEGORY_COLORS: Record<BusCategory, string> = {
   pallevelugu: '#16A34A',
-  express: '#0EA5E9',
-  super_luxury: '#6366F1',
-  ultra_deluxe: '#8B5CF6',
-  indra: '#0284C7',
-  garuda: '#F59E0B',
-  amaravathi: '#EC4899',
-  electric: '#10B981',
-  unclassified: '#14B8A6',
+  express: '#0952D9',
+  ultra_deluxe: '#7C3AED',
+  super_luxury: '#F97316',
+  indra: '#00C6D7',
+  garuda: '#4F46E5',
+  garuda_plus: '#4338CA',
+  amaravathi: '#D97706',
+  night_rider: '#102442',
+  metro_express: '#0284C7',
+  city_ordinary: '#0D9488',
+  vennela: '#6D28D9',
+  dolphin_cruise: '#1D4ED8',
+  metro_luxury: '#059669',
+  electric: '#059669',
+  unclassified: '#64748B',
 };
 
 const FRESHNESS_COLORS: Record<GpsFreshness, string> = {

@@ -7,9 +7,9 @@ const config: Config = {
     extend: {
       colors: {
         bv: {
-          navy: '#071827',
-          blue: '#0645E8',
-          cyan: '#00B8CF',
+          navy: '#061D34',
+          blue: '#0952D9',
+          cyan: '#00C6D7',
           orange: '#F97316',
           green: '#16A34A',
           bg: 'var(--bv-bg-primary)',

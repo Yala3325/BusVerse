@@ -31,21 +31,46 @@ export type FeedSourceKind = 'primary' | 'failover' | 'cache' | 'none';
 export type BusCategory =
   | 'pallevelugu'
   | 'express'
-  | 'super_luxury'
   | 'ultra_deluxe'
+  | 'super_luxury'
   | 'indra'
   | 'garuda'
+  | 'garuda_plus'
   | 'amaravathi'
+  | 'night_rider'
+  | 'metro_express'
+  | 'city_ordinary'
+  | 'vennela'
+  | 'dolphin_cruise'
+  | 'metro_luxury'
   | 'electric'
   | 'unclassified';
 
 const CATEGORY_KEYWORDS: ReadonlyArray<readonly [string, BusCategory]> = [
-  ['PALLEVELUGU', 'pallevelugu'],
-  ['SUPER LUXURY', 'super_luxury'],
-  ['ULTRA DELUXE', 'ultra_deluxe'],
-  ['AMARAVATHI', 'amaravathi'],
+  ['GARUDA PLUS', 'garuda_plus'],
+  ['GARUDA-PLUS', 'garuda_plus'],
   ['GARUDA', 'garuda'],
+  ['AMARAVATHI', 'amaravathi'],
+  ['AMARAVATI', 'amaravathi'],
+  ['VENNELA', 'vennela'],
+  ['DOLPHIN CRUISE', 'dolphin_cruise'],
+  ['DOLPHIN', 'dolphin_cruise'],
   ['INDRA', 'indra'],
+  ['METRO LUXURY', 'metro_luxury'],
+  ['GREEN METRO', 'metro_luxury'],
+  ['METRO EXPRESS', 'metro_express'],
+  ['METRO DELUXE', 'metro_express'],
+  ['CITY ORDINARY', 'city_ordinary'],
+  ['NIGHT RIDER', 'night_rider'],
+  ['NIGHTRIDER', 'night_rider'],
+  ['SUPER LUXURY', 'super_luxury'],
+  ['SUPERLUXURY', 'super_luxury'],
+  ['ULTRA DELUXE', 'ultra_deluxe'],
+  ['DELUXE', 'ultra_deluxe'],
+  ['PALLE VELUGU', 'pallevelugu'],
+  ['PALLEVELUGU', 'pallevelugu'],
+  ['TELUGU VELUGU', 'pallevelugu'],
+  ['GREEN SAPTAGIRI', 'electric'],
   ['ELECTRIC', 'electric'],
   ['EV ', 'electric'],
   ['EXPRESS', 'express'],
@@ -58,11 +83,16 @@ export interface CompactVehicleRecord {
   routeId?: string;
   serviceNumber?: string;
   busCategory: BusCategory;
+  rawServiceType?: string;
   ac?: boolean;
   lowFloor?: boolean;
   operator?: string;
   vehicleStatus?: string;
   depot?: string;
+  seatsFree?: number;
+  seatsTotal?: number;
+  routeOrigin?: string;
+  routeDestination?: string;
   latitude: number | null;
   longitude: number | null;
   bearing: number | null;
@@ -200,17 +230,47 @@ export function classifyFreshness(
   return 'unavailable';
 }
 
+const VERIFIED_AC_CATEGORIES: ReadonlySet<BusCategory> = new Set([
+  'indra',
+  'garuda',
+  'garuda_plus',
+  'amaravathi',
+  'vennela',
+  'dolphin_cruise',
+  'metro_luxury',
+  'electric',
+]);
+
 function mapBusCategory(info: Record<string, unknown> | undefined): BusCategory {
   if (!info) return 'unclassified';
-  if (info.electric === true) return 'electric';
   const joined = [info.service, info.bus_type, info.type, info.category, info.service_type, info.coach]
     .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
     .join(' ')
-    .toUpperCase();
+    .toUpperCase()
+    .replace(/[_]+/g, ' ')
+    .replace(/\s+/g, ' ');
   for (const [keyword, cat] of CATEGORY_KEYWORDS) {
     if (joined.includes(keyword)) return cat;
   }
+  if (info.electric === true) return 'electric';
   return 'unclassified';
+}
+
+function inferVerifiedAc(info: Record<string, unknown> | undefined, category: BusCategory): boolean | undefined {
+  if (!info) return undefined;
+  if (typeof info.ac === 'boolean') return info.ac;
+  if (VERIFIED_AC_CATEGORIES.has(category)) return true;
+  if (
+    category === 'pallevelugu' ||
+    category === 'express' ||
+    category === 'ultra_deluxe' ||
+    category === 'super_luxury' ||
+    category === 'metro_express' ||
+    category === 'city_ordinary'
+  ) {
+    return false;
+  }
+  return undefined;
 }
 
 function parseRetryAfter(headerVal: string | null): number | undefined {
@@ -464,9 +524,16 @@ export function normalizePrimaryVehicles(
     const regRaw = vehMeta.licensePlate ?? vehMeta.label;
     const registration = typeof regRaw === 'string' && regRaw.trim() ? regRaw.trim() : undefined;
 
+    const category = mapBusCategory(infoRow);
+    const verifiedAc = inferVerifiedAc(infoRow, category);
+    const rawSvc =
+      typeof infoRow?.service === 'string' && infoRow.service.trim().length > 1
+        ? infoRow.service.trim()
+        : undefined;
+
     const record: CompactVehicleRecord = {
       vehicleId,
-      busCategory: mapBusCategory(infoRow),
+      busCategory: category,
       latitude: validCoords ? (pos.latitude as number) : null,
       longitude: validCoords ? (pos.longitude as number) : null,
       bearing,
@@ -475,11 +542,35 @@ export function normalizePrimaryVehicles(
       freshness,
     };
 
+    if (
+      rawSvc &&
+      (rawSvc.toUpperCase().includes('SAPTAGIRI') ||
+        rawSvc.toUpperCase().includes('AERO') ||
+        rawSvc.toUpperCase().includes('GREEN METRO') ||
+        rawSvc.toUpperCase().includes('ULTRA PALLEVELUGU'))
+    ) {
+      record.rawServiceType = rawSvc;
+    }
     if (registration) record.registrationNumber = registration;
     if (tripId) record.tripId = tripId;
     if (routeId) record.routeId = routeId;
     if (serviceNumber) record.serviceNumber = serviceNumber;
-    if (typeof infoRow?.ac === 'boolean') record.ac = infoRow.ac;
+    if (verifiedAc !== undefined) record.ac = verifiedAc;
+    if (typeof infoRow?.seats_free === 'number' && Number.isInteger(infoRow.seats_free)) {
+      record.seatsFree = infoRow.seats_free;
+    }
+    if (typeof infoRow?.seats === 'number' && Number.isInteger(infoRow.seats)) {
+      record.seatsTotal = infoRow.seats;
+    }
+    if (
+      Array.isArray(infoRow?.between) &&
+      infoRow.between.length === 2 &&
+      typeof infoRow.between[0] === 'string' &&
+      typeof infoRow.between[1] === 'string'
+    ) {
+      record.routeOrigin = infoRow.between[0].trim();
+      record.routeDestination = infoRow.between[1].trim();
+    }
     if (typeof infoRow?.low_floor === 'boolean') record.lowFloor = infoRow.low_floor;
     if (typeof infoRow?.operator === 'string' && infoRow.operator.trim()) {
       record.operator = infoRow.operator.trim();

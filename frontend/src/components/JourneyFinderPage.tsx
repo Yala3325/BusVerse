@@ -9,9 +9,9 @@ import {
   Search,
 } from 'lucide-react';
 import { type RefObject, Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { BusPhoto } from '@/components/BusPhoto';
 import { fetchJourneyOptions, searchStops } from '@/services/journeyApi';
 import type {
-  BusCategory,
   DelayPrediction,
   JourneyLeg,
   JourneyOption,
@@ -22,7 +22,8 @@ import type {
   VehicleObservation,
   ViewMode,
 } from '@/types/transit';
-import { getCategoryLabel, t } from '@/utils/i18n';
+import { getBusAmenities, getBusBadgeColor, getBusCategory, normalizeBusType } from '@/utils/busCategories';
+import { t } from '@/utils/i18n';
 import { MapControls } from './MapControls';
 import type { RadarViewportHandle } from './RadarViewport';
 import { SelectedBusCard } from './SelectedBusCard';
@@ -100,19 +101,8 @@ function formatDuration(minutes: number | null, minUnit: string): string | null 
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
-function safeCategoryLabel(language: Language, cat: string | null | undefined): string | null {
-  if (!cat || cat === 'unclassified') return null;
-  const known: BusCategory[] = [
-    'pallevelugu',
-    'express',
-    'super_luxury',
-    'ultra_deluxe',
-    'indra',
-    'garuda',
-    'amaravathi',
-    'electric',
-  ];
-  return known.includes(cat as BusCategory) ? getCategoryLabel(language, cat as BusCategory) : null;
+function safeCategoryLabel(language: Language, cat: string | null | undefined): string {
+  return getBusCategory(cat, language);
 }
 
 function parseDepSec(opt: JourneyOption): number {
@@ -711,70 +701,92 @@ function JourneyResultCard({
   const firstBusLeg = option.legs.find((l) => l.mode !== 'walk') ?? option.legs[0];
   const durText = formatDuration(option.totalDurationMinutes, t(language, 'minutesShort'));
   const hasAnyLive = option.legs.some((l) => Boolean(l.liveVehicleId));
+  const normCat = normalizeBusType(firstBusLeg?.busCategory);
+  const badgeStyle = getBusBadgeColor(normCat);
+  const amenities = getBusAmenities(normCat, undefined, undefined, language);
 
   return (
     <li
-      className={`rounded-xl border bg-bv-surface p-3.5 shadow-sm transition-colors ${
+      className={`rounded-[16px] border bg-bv-surface p-3.5 shadow-sm transition-colors ${
         isSelected
-          ? 'border-[#0645E8] ring-2 ring-[#0645E8]/20'
-          : 'border-bv-border hover:border-[#0645E8]/50'
+          ? 'border-[#0952D9] ring-2 ring-[#0952D9]/20'
+          : 'border-bv-border hover:border-[#0952D9]/50'
       }`}
     >
-      {/* Header Badges: Direct/Transfer, Service No, Category, GPS Live, Delay, Duration */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {firstBusLeg && (firstBusLeg.serviceNumber || firstBusLeg.shortName) && (
-            <span className="rounded bg-[#071827] px-2 py-0.5 text-[11px] font-bold text-white">
-              {firstBusLeg.serviceNumber || firstBusLeg.shortName}
-            </span>
-          )}
-          <span
-            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-              option.kind === 'direct'
-                ? 'bg-emerald-50 dark:bg-emerald-500/15 text-[#16A34A] dark:text-emerald-300'
-                : 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
-            }`}
-          >
-            {option.kind === 'direct' ? t(language, 'directTrip') : t(language, 'oneTransfer')}
-          </span>
-          {safeCategoryLabel(language, firstBusLeg?.busCategory) && (
-            <span className="rounded border border-bv-border bg-bv-bg px-1.5 py-0.5 text-[10px] font-semibold text-bv-muted">
-              {safeCategoryLabel(language, firstBusLeg?.busCategory)}
-            </span>
-          )}
-          <span
-            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-              hasAnyLive
-                ? 'border-emerald-200 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/15 text-[#16A34A] dark:text-emerald-300'
-                : 'border-bv-border bg-bv-bg text-bv-muted'
-            }`}
-          >
-            <Radio className="h-2.5 w-2.5" aria-hidden="true" />
-            <span>{hasAnyLive ? t(language, 'gpsAvailableTag') : t(language, 'scheduledOnlyTag')}</span>
-          </span>
-        </div>
+      {/* Header Badges + Actual Category Photo */}
+      <div className="flex items-start gap-3">
+        <BusPhoto
+          category={normCat}
+          language={language}
+          className="h-[72px] w-[72px] shrink-0 rounded-[10px]"
+        />
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-start justify-between gap-2 text-xs">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-bv-text">
+                {safeCategoryLabel(language, firstBusLeg?.busCategory)}
+              </p>
+              <p className="truncate text-[11px] font-semibold text-bv-muted">
+                {firstBusLeg && (firstBusLeg.serviceNumber || firstBusLeg.shortName)
+                  ? `APSRTC · Service ${firstBusLeg.serviceNumber || firstBusLeg.shortName}`
+                  : 'APSRTC Service'}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {durText && (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-bv-text">
+                  <Clock className="h-3.5 w-3.5 text-[#0952D9]" aria-hidden="true" />
+                  {durText}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setExpanded((p) => !p)}
+                aria-label="Toggle leg details"
+                className="flex h-6 w-6 items-center justify-center rounded border border-bv-border text-bv-muted md:hidden"
+              >
+                {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </div>
 
-        <div className="flex items-center gap-1.5">
-          {durText && (
-            <span className="inline-flex items-center gap-1 font-bold text-bv-text">
-              <Clock className="h-3.5 w-3.5 text-[#0645E8] dark:text-[#00B8CF]" aria-hidden="true" />
-              {durText}
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span
+              className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${badgeStyle.bg} ${badgeStyle.text} ${badgeStyle.border}`}
+            >
+              {amenities.classLabel ?? safeCategoryLabel(language, firstBusLeg?.busCategory)}
             </span>
-          )}
-          <button
-            type="button"
-            onClick={() => setExpanded((p) => !p)}
-            aria-label="Toggle leg details"
-            className="flex h-6 w-6 items-center justify-center rounded border border-bv-border text-bv-muted md:hidden"
-          >
-            {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-          </button>
+            {amenities.acLabel && (
+              <span className="rounded border border-bv-border bg-bv-bg px-1.5 py-0.5 text-[10px] font-semibold text-bv-text">
+                {amenities.acLabel}
+              </span>
+            )}
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                option.kind === 'direct'
+                  ? 'bg-emerald-50 dark:bg-emerald-500/15 text-[#16A34A] dark:text-emerald-300'
+                  : 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
+              }`}
+            >
+              {option.kind === 'direct' ? t(language, 'directTrip') : t(language, 'oneTransfer')}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                hasAnyLive
+                  ? 'border-emerald-200 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/15 text-[#16A34A] dark:text-emerald-300'
+                  : 'border-bv-border bg-bv-bg text-bv-muted'
+              }`}
+            >
+              <Radio className="h-2.5 w-2.5" aria-hidden="true" />
+              <span>{hasAnyLive ? t(language, 'gpsAvailableTag') : t(language, 'scheduledOnlyTag')}</span>
+            </span>
+          </div>
         </div>
       </div>
 
       {/* Primary Leg Summary */}
       {firstBusLeg && (
-        <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-bv-border pt-2 text-xs">
           <div className="min-w-0">
             <p className="truncate font-semibold text-bv-text">
               {firstBusLeg.fromStopName} → {option.legs[option.legs.length - 1]?.toStopName || firstBusLeg.toStopName}
@@ -790,7 +802,7 @@ function JourneyResultCard({
                 : ''}
             </p>
           </div>
-          <div className="shrink-0 text-right font-bold text-[#0645E8] dark:text-[#00B8CF]">
+          <div className="shrink-0 text-right font-bold text-[#0952D9] dark:text-[#00C6D7]">
             {formatClock(firstBusLeg.departureTime) ?? unknown} →{' '}
             {formatClock(option.legs[option.legs.length - 1]?.arrivalTime ?? firstBusLeg.arrivalTime) ?? unknown}
           </div>

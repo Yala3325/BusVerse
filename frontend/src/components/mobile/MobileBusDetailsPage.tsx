@@ -1,9 +1,25 @@
-import { ArrowLeft, Bookmark, Clock, Crosshair, Gauge, MapPin } from 'lucide-react';
+import {
+  ArrowLeft,
+  Bookmark,
+  Check,
+  Clock,
+  Crosshair,
+  Gauge,
+  MapPin,
+} from 'lucide-react';
 import { type RefObject, Suspense, lazy, useEffect, useRef } from 'react';
+import { BusPhoto } from '@/components/BusPhoto';
 import type { RadarViewportHandle } from '@/components/RadarViewport';
 import { EmptyState, LoadingSkeleton } from '@/components/StateViews';
 import type { Language, RouteDetail, VehicleObservation } from '@/types/transit';
-import { getCategoryLabel, t } from '@/utils/i18n';
+import {
+  getBusAmenities,
+  getBusBadgeColor,
+  getBusCategory,
+  getBusLiveStatus,
+  normalizeBusType,
+} from '@/utils/busCategories';
+import { t } from '@/utils/i18n';
 import { computeRouteArcLengths, computeTripProgress, haversineMeters } from '@/utils/roadMatch';
 
 const RadarViewport = lazy(() => import('@/components/RadarViewport'));
@@ -42,39 +58,18 @@ function formatGtfsClock(raw: string | null, unknown: string): string {
   return `${String(h).padStart(2, '0')}:${m}`;
 }
 
-/**
- * Representative APSRTC coach vector illustration (clean local asset, ₹0 external calls).
- */
-function RepresentativeBusIllustration() {
-  return (
-    <svg
-      viewBox="0 0 220 96"
-      fill="none"
-      aria-label="APSRTC bus illustration"
-      className="h-20 w-44 shrink-0"
-    >
-      <ellipse cx="110" cy="86" rx="92" ry="6" fill="#CBD5E1" fillOpacity="0.6" />
-      <rect x="20" y="18" width="180" height="56" rx="14" fill="#FFFFFF" stroke="#0645E8" strokeWidth="3" />
-      <path d="M22 32H198" stroke="#0645E8" strokeWidth="8" />
-      <path d="M22 60H198" stroke="#00BCD4" strokeWidth="4" />
-      <rect x="34" y="26" width="32" height="22" rx="4" fill="#DBEAFE" stroke="#031B2B" strokeWidth="2" />
-      <rect x="74" y="26" width="32" height="22" rx="4" fill="#DBEAFE" stroke="#031B2B" strokeWidth="2" />
-      <rect x="114" y="26" width="32" height="22" rx="4" fill="#DBEAFE" stroke="#031B2B" strokeWidth="2" />
-      <rect x="154" y="24" width="34" height="26" rx="5" fill="#031B2B" />
-      <circle cx="60" cy="74" r="11" fill="#0B1534" stroke="#FFFFFF" strokeWidth="3" />
-      <circle cx="60" cy="74" r="4" fill="#CBD5E1" />
-      <circle cx="164" cy="74" r="11" fill="#0B1534" stroke="#FFFFFF" strokeWidth="3" />
-      <circle cx="164" cy="74" r="4" fill="#CBD5E1" />
-      <rect x="184" y="54" width="12" height="6" rx="2" fill="#FF7900" />
-    </svg>
-  );
+function parseClockMins(raw: string | null): number | null {
+  if (!raw) return null;
+  const parts = raw.split(':').map(Number);
+  if (parts.length < 2 || parts.some((n) => Number.isNaN(n))) return null;
+  return parts[0] * 60 + parts[1];
 }
 
 /**
- * Mobile Page 4 — Bus Details (/bus/:id):
- * White telemetry card with APSRTC coach illustration, light grey route summary panel,
- * vertical "Stops & timing" timeline (Green completed, Orange current/dest, Blue upcoming, Grey unknown),
- * compact route map with "View route map" button, and full-width "Follow bus" footer button.
+ * Premium Bus Details Page (/bus/:id) matching Section 12:
+ * Large actual APSRTC category photograph, service & registration details, verified AC/Non-AC badge,
+ * route summary (schedule dep/arr, duration, distance), vertical stop timeline
+ * (green checkmarks completed, blue current, grey upcoming), compact route map, and sticky Track Live CTA.
  */
 export function MobileBusDetailsPage({
   language,
@@ -98,17 +93,17 @@ export function MobileBusDetailsPage({
 
   if (!bus) {
     return (
-      <div className="min-h-[calc(100dvh-56px)] bg-[#F8FAFC] p-4 space-y-4">
+      <div className="min-h-[calc(100dvh-60px)] bg-bv-bg p-4 space-y-4">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onBack}
             aria-label="Back"
-            className="flex h-11 w-11 items-center justify-center rounded-lg bg-white border border-[#CBD5E1] text-[#0B1534]"
+            className="flex h-11 w-11 items-center justify-center rounded-[12px] bg-bv-surface border border-bv-border text-bv-text"
           >
             <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </button>
-          <h1 className="text-lg font-bold text-[#0B1534]">
+          <h1 className="text-lg font-bold text-bv-text">
             {language === 'te' ? 'బస్సు వివరాలు' : 'Bus details'}
           </h1>
         </div>
@@ -120,7 +115,15 @@ export function MobileBusDetailsPage({
     );
   }
 
-  const serviceNo = bus.serviceNumber || busRoute?.route.shortName || bus.registrationNumber || busId;
+  const category = normalizeBusType(bus.rawServiceType ?? bus.busCategory, {
+    electric: bus.busCategory === 'electric',
+  });
+  const categoryName = getBusCategory(category, language);
+  const badgeStyle = getBusBadgeColor(category);
+  const amenities = getBusAmenities(category, bus.ac, bus.seatsTotal, language);
+  const liveStatus = getBusLiveStatus(bus, usingCachedSnapshot, language);
+
+  const serviceNo = bus.serviceNumber || busRoute?.route.shortName || null;
   const routeTitle =
     bus.routeOrigin && bus.routeDestination
       ? `${bus.routeOrigin} → ${bus.routeDestination}`
@@ -128,12 +131,19 @@ export function MobileBusDetailsPage({
         ? `${busRoute.route.originStop} → ${busRoute.route.destinationStop}`
         : busRoute?.route.longName || unknown;
 
-  const isFreshLive = bus.freshness === 'fresh' && !usingCachedSnapshot;
-  const categoryText =
-    bus.busCategory !== 'unclassified' ? getCategoryLabel(language, bus.busCategory) : null;
-
   const stops = busRoute?.stops ?? [];
   const { currentIndex } = computeTripProgress(stops, bus.currentStopSequence, bus.upcomingStopId);
+
+  const firstStop = stops[0] ?? null;
+  const lastStop = stops.length > 0 ? stops[stops.length - 1] : null;
+  const depRaw = firstStop?.departureTime ?? firstStop?.arrivalTime ?? null;
+  const arrRaw = lastStop?.arrivalTime ?? lastStop?.departureTime ?? null;
+  const depMin = parseClockMins(depRaw);
+  const arrMin = parseClockMins(arrRaw);
+  const totalDurationText =
+    depMin !== null && arrMin !== null && arrMin >= depMin
+      ? `${Math.floor((arrMin - depMin) / 60)}h ${(arrMin - depMin) % 60}m`
+      : null;
 
   let routeDistanceKm: number | null = null;
   if (busRoute?.geometry && busRoute.geometry.length >= 2) {
@@ -152,19 +162,19 @@ export function MobileBusDetailsPage({
   }
 
   return (
-    <div className="min-h-[calc(100dvh-56px)] bg-[#F8FAFC] pb-8">
+    <div className="min-h-[calc(100dvh-60px)] bg-bv-bg pb-24">
       {/* Header Strip */}
-      <div className="flex items-center justify-between gap-2 border-b border-[#CBD5E1] bg-white px-3.5 py-2.5">
+      <div className="flex items-center justify-between gap-2 border-b border-bv-border bg-bv-surface px-3.5 py-2.5">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={onBack}
             aria-label="Back"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[#0B1534] hover:bg-[#F8FAFC]"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] text-bv-text hover:bg-bv-bg"
           >
             <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </button>
-          <h1 className="truncate text-lg font-bold text-[#0B1534]">
+          <h1 className="truncate text-lg font-bold text-bv-text">
             {language === 'te' ? 'బస్సు వివరాలు' : 'Bus details'}
           </h1>
         </div>
@@ -174,147 +184,173 @@ export function MobileBusDetailsPage({
           onClick={() => onToggleSaveBus(bus)}
           aria-pressed={isSaved}
           aria-label="Save bus"
-          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border ${
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] border ${
             isSaved
-              ? 'border-[#FF7900] bg-orange-50 text-[#FF7900]'
-              : 'border-[#CBD5E1] bg-white text-[#475569]'
+              ? 'border-[#F97316] bg-orange-50 text-[#F97316]'
+              : 'border-bv-border bg-bv-surface text-bv-muted'
           }`}
         >
-          <Bookmark className="h-4 w-4" aria-hidden="true" />
+          <Bookmark className="h-4 w-4" fill={isSaved ? 'currentColor' : 'none'} aria-hidden="true" />
         </button>
       </div>
 
       <div className="mx-auto max-w-lg px-4 pt-4 space-y-4">
-        {/* White Rounded Info Card */}
-        <section className="rounded-[12px] border border-[#CBD5E1] bg-white p-4 shadow-sm space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="space-y-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="rounded-md bg-[#0645E8] px-2 py-0.5 text-xs font-bold text-white">
-                  {serviceNo}
+        {/* Large Actual Category Photo & Live Summary Card */}
+        <section className="rounded-[16px] border border-bv-border bg-bv-surface p-4 shadow-sm space-y-3.5">
+          <BusPhoto
+            category={category}
+            rawServiceType={bus.rawServiceType}
+            language={language}
+            className="h-44 sm:h-52 w-full rounded-[14px]"
+          />
+
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${badgeStyle.bg} ${badgeStyle.text} ${badgeStyle.border}`}
+              >
+                {categoryName}
+              </span>
+              {amenities.acLabel && (
+                <span className="rounded-md border border-bv-border bg-bv-bg px-2 py-0.5 text-[11px] font-semibold text-bv-text">
+                  {amenities.acLabel}
                 </span>
-                {categoryText && (
-                  <span className="rounded-md bg-[#DBEAFE] px-2 py-0.5 text-[11px] font-semibold text-[#0645E8]">
-                    {categoryText}
-                  </span>
-                )}
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    isFreshLive ? 'bg-[#16A34A] text-white' : 'bg-amber-100 text-amber-800'
-                  }`}
-                >
-                  {isFreshLive
-                    ? language === 'te'
-                      ? 'లైవ్'
-                      : 'Live'
-                    : t(language, 'lastKnownLocationTag')}
-                </span>
-              </div>
-              <p className="text-sm font-bold text-[#0B1534]">
-                {bus.registrationNumber ?? unknown}
-                {bus.depot ? ` · ${bus.depot}` : ''}
-              </p>
+              )}
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                  liveStatus.state === 'live'
+                    ? 'bg-[#16A34A] text-white'
+                    : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {liveStatus.state === 'live' && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
+                {liveStatus.label}
+              </span>
             </div>
+
+            <h2 className="text-[22px] font-bold leading-tight text-bv-text">{categoryName}</h2>
+            <p className="text-sm font-semibold text-bv-muted">
+              {serviceNo ? `APSRTC · Service ${serviceNo}` : 'APSRTC Vehicle'}
+              {bus.registrationNumber ? ` · ${bus.registrationNumber}` : ''}
+              {bus.depot ? ` · ${bus.depot} Depot` : ''}
+            </p>
           </div>
 
-          <div className="flex justify-center py-1">
-            <RepresentativeBusIllustration />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 border-t border-[#CBD5E1]/70 pt-3 text-xs">
-            <div className="rounded-lg bg-[#F8FAFC] p-2.5">
-              <span className="flex items-center gap-1 text-[11px] text-[#475569]">
-                <Gauge className="h-3.5 w-3.5 text-[#0645E8]" aria-hidden="true" />
+          <div className="grid grid-cols-2 gap-2.5 border-t border-bv-border pt-3 text-xs">
+            <div className="rounded-[12px] bg-bv-bg p-2.5">
+              <span className="flex items-center gap-1 text-[11px] text-bv-muted">
+                <Gauge className="h-3.5 w-3.5 text-[#0952D9]" aria-hidden="true" />
                 {t(language, 'fieldSpeed')}
               </span>
-              <p className="mt-0.5 text-sm font-bold text-[#0B1534]">
+              <p className="mt-0.5 text-sm font-bold text-bv-text">
                 {bus.speedKmh !== null ? `${bus.speedKmh.toFixed(1)} km/h` : unknown}
               </p>
             </div>
-            <div className="rounded-lg bg-[#F8FAFC] p-2.5">
-              <span className="flex items-center gap-1 text-[11px] text-[#475569]">
-                <Clock className="h-3.5 w-3.5 text-[#0645E8]" aria-hidden="true" />
+            <div className="rounded-[12px] bg-bv-bg p-2.5">
+              <span className="flex items-center gap-1 text-[11px] text-bv-muted">
+                <Clock className="h-3.5 w-3.5 text-[#0952D9]" aria-hidden="true" />
                 {t(language, 'fieldLastUpdate')}
               </span>
-              <p className="mt-0.5 text-xs font-bold text-[#0B1534]">
+              <p className="mt-0.5 text-xs font-bold text-bv-text">
                 {formatGpsTimestamp(bus.observedAt, unknown)}
               </p>
             </div>
           </div>
         </section>
 
-        {/* Light Grey Route Summary Panel */}
-        <section className="rounded-[12px] border border-[#CBD5E1] bg-[#F1F5F9] p-3.5 space-y-1.5">
-          <p className="text-sm font-bold text-[#0B1534]">{routeTitle}</p>
-          <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-[#475569]">
-            <span>
-              {t(language, 'serviceLabelPrefix')}: <strong className="text-[#0B1534]">{serviceNo}</strong>
-            </span>
-            {routeDistanceKm !== null && (
-              <span>
-                {language === 'te' ? 'దూరం' : 'Distance'}:{' '}
-                <strong className="text-[#0B1534]">{routeDistanceKm} km</strong>
-              </span>
-            )}
+        {/* Route Schedule Summary */}
+        <section className="rounded-[16px] border border-bv-border bg-bv-surface p-4 shadow-sm space-y-2.5">
+          <p className="text-base font-bold text-bv-text">{routeTitle}</p>
+          <div className="grid grid-cols-3 gap-2 text-xs">
+            <div>
+              <span className="block text-[11px] text-bv-muted">Departure</span>
+              <strong className="text-[15px] text-bv-text">{formatGtfsClock(depRaw, unknown)}</strong>
+            </div>
+            <div>
+              <span className="block text-[11px] text-bv-muted">Arrival</span>
+              <strong className="text-[15px] text-bv-text">{formatGtfsClock(arrRaw, unknown)}</strong>
+            </div>
+            <div>
+              <span className="block text-[11px] text-bv-muted">Duration / Dist</span>
+              <strong className="text-[13px] text-bv-text">
+                {totalDurationText ?? unknown}
+                {routeDistanceKm ? ` · ${routeDistanceKm} km` : ''}
+              </strong>
+            </div>
           </div>
         </section>
 
-        {/* Vertical Timeline: Stops & timing */}
-        <section className="rounded-[12px] border border-[#CBD5E1] bg-white p-4 shadow-sm">
-          <h2 className="mb-3 text-sm font-bold text-[#0B1534]">
-            {language === 'te' ? 'స్టాప్‌లు & సమయాలు' : 'Stops & timing'}
-          </h2>
+        {/* Vertical Journey Timeline (Green Check Completed / Blue Current / Grey Upcoming) */}
+        <section className="rounded-[16px] border border-bv-border bg-bv-surface p-4 shadow-sm">
+          <h3 className="mb-3.5 text-sm font-bold text-bv-text">
+            {language === 'te' ? 'ప్రయాణ టైమ్‌లైన్ & స్టాప్‌లు' : 'Journey Timeline'}
+          </h3>
 
           {stops.length === 0 ? (
-            <p className="text-xs text-[#475569]">
+            <p className="text-xs text-bv-muted">
               {t(language, 'unknownValue')} — GTFS stop sequence unavailable for this vehicle.
             </p>
           ) : (
-            <ol className="relative ml-2.5 border-l-2 border-[#0645E8] pl-5 space-y-3">
+            <ol className="relative ml-3 border-l-2 border-[#DCE5F0] pl-5 space-y-3.5">
               {stops.map((stop, idx) => {
                 const hasProgress = currentIndex >= 0;
                 const isCompleted = hasProgress && idx < currentIndex;
-                const isCurrentOrDest =
-                  (hasProgress && idx === currentIndex) || (!hasProgress && idx === stops.length - 1);
-                const isUpcoming = hasProgress && idx > currentIndex;
-
-                const dotColor = !hasProgress
-                  ? idx === stops.length - 1
-                    ? 'border-[#FF7900] bg-[#FF7900]'
-                    : 'border-[#94A3B8] bg-[#94A3B8]'
-                  : isCurrentOrDest
-                    ? 'border-[#FF7900] bg-[#FF7900]'
-                    : isCompleted
-                      ? 'border-[#16A34A] bg-[#16A34A]'
-                      : isUpcoming
-                        ? 'border-[#0645E8] bg-white'
-                        : 'border-[#94A3B8] bg-[#94A3B8]';
+                const isCurrent = hasProgress && idx === currentIndex;
 
                 const estTime =
-                  hasProgress && idx === currentIndex && bus.upcomingEtaAt
+                  isCurrent && bus.upcomingEtaAt
                     ? new Date(bus.upcomingEtaAt).toLocaleTimeString([], {
                         hour: '2-digit',
                         minute: '2-digit',
                       })
                     : null;
 
+                const delayMin =
+                  isCurrent && typeof bus.upcomingStopDelaySec === 'number'
+                    ? Math.round(bus.upcomingStopDelaySec / 60)
+                    : null;
+
                 return (
                   <li key={`${stop.stopSequence}-${stop.stopId}`} className="relative text-xs">
-                    <span
-                      aria-hidden="true"
-                      className={`absolute -left-[27px] top-1 h-3 w-3 rounded-full border-2 ${dotColor}`}
-                    />
+                    {isCompleted ? (
+                      <span
+                        aria-label="Completed stop"
+                        className="absolute -left-[29px] top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#16A34A] text-white"
+                      >
+                        <Check className="h-2.5 w-2.5 stroke-[3]" aria-hidden="true" />
+                      </span>
+                    ) : isCurrent ? (
+                      <span
+                        aria-label="Current stop"
+                        className="absolute -left-[29px] top-0.5 h-4 w-4 rounded-full border-2 border-white bg-[#0952D9] ring-2 ring-[#0952D9]/35"
+                      />
+                    ) : (
+                      <span
+                        aria-label="Upcoming stop"
+                        className="absolute -left-[27px] top-1 h-3 w-3 rounded-full border-2 border-[#94A3B8] bg-bv-surface"
+                      />
+                    )}
+
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-semibold text-[#0B1534]">
+                      <span
+                        className={`text-[13px] font-semibold ${
+                          isCurrent ? 'text-[#0952D9]' : 'text-bv-text'
+                        }`}
+                      >
                         {stop.stopName}
                       </span>
                       <div className="shrink-0 text-right tabular-nums">
-                        <span className="block font-bold text-[#0B1534]">
+                        <span className="block font-bold text-bv-text">
                           {formatGtfsClock(stop.arrivalTime ?? stop.departureTime, unknown)}
                         </span>
                         {estTime && (
-                          <span className="block text-[10px] font-bold text-[#FF7900]">
+                          <span className="block text-[11px] font-bold text-[#0952D9]">
                             Est: {estTime}
+                          </span>
+                        )}
+                        {delayMin !== null && delayMin > 0 && (
+                          <span className="block text-[10px] font-bold text-[#F97316]">
+                            +{delayMin} min late
                           </span>
                         )}
                       </div>
@@ -327,7 +363,7 @@ export function MobileBusDetailsPage({
         </section>
 
         {/* Compact Geographical Route Map */}
-        <section className="rounded-[12px] border border-[#CBD5E1] bg-white overflow-hidden shadow-sm">
+        <section className="rounded-[16px] border border-bv-border bg-bv-surface overflow-hidden shadow-sm">
           <div className="relative h-[200px] w-full">
             <Suspense fallback={<LoadingSkeleton label={t(language, 'mapLoading')} />}>
               <RadarViewport
@@ -353,36 +389,40 @@ export function MobileBusDetailsPage({
               />
             </Suspense>
           </div>
-          <div className="border-t border-[#CBD5E1] p-3">
+          <div className="border-t border-bv-border p-3">
             <button
               type="button"
               onClick={() => onViewRouteMap(bus)}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[10px] border border-[#CBD5E1] bg-white text-xs font-bold text-[#0645E8] hover:bg-[#F8FAFC]"
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[12px] border border-bv-border bg-bv-surface text-xs font-bold text-[#0952D9] hover:bg-bv-bg"
             >
               <MapPin className="h-4 w-4" aria-hidden="true" />
               <span>{language === 'te' ? 'రూట్ మ్యాప్ చూడండి' : 'View route map'}</span>
             </button>
           </div>
         </section>
+      </div>
 
-        {/* Bottom Full-Width Follow Bus Button */}
-        <button
-          type="button"
-          disabled={bus.latitude === null || bus.longitude === null}
-          onClick={() => onFollowOnLiveMap(bus)}
-          className={`flex h-12 w-full items-center justify-center gap-2 rounded-[10px] text-sm font-bold text-white shadow-sm disabled:opacity-45 ${
-            isFollowing ? 'bg-[#FF7900]' : 'bg-[#0645E8]'
-          }`}
-        >
-          <Crosshair className="h-4 w-4" aria-hidden="true" />
-          <span>
-            {isFollowing
-              ? t(language, 'followingBus')
-              : language === 'te'
-                ? 'బస్సును అనుసరించండి'
-                : 'Follow bus'}
-          </span>
-        </button>
+      {/* Sticky Bottom Track Live Button */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-bv-border bg-bv-surface/95 px-4 py-3 backdrop-blur-sm">
+        <div className="mx-auto max-w-lg">
+          <button
+            type="button"
+            disabled={bus.latitude === null || bus.longitude === null}
+            onClick={() => onFollowOnLiveMap(bus)}
+            className={`flex h-12 w-full items-center justify-center gap-2 rounded-[12px] text-[15px] font-bold text-white shadow-sm disabled:opacity-45 ${
+              isFollowing ? 'bg-[#F97316]' : 'bg-[#0952D9]'
+            }`}
+          >
+            <Crosshair className="h-4 w-4" aria-hidden="true" />
+            <span>
+              {isFollowing
+                ? t(language, 'followingBus')
+                : language === 'te'
+                  ? 'లైవ్ ట్రాక్ చేయండి'
+                  : 'Track Live'}
+            </span>
+          </button>
+        </div>
       </div>
     </div>
   );

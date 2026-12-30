@@ -375,12 +375,46 @@ function attachBusLayers(
     });
   }
 
+  const categoryColorExpression: maplibregl.ExpressionSpecification = [
+    'match',
+    ['get', 'busCategory'],
+    'pallevelugu',
+    '#16A34A',
+    'city_ordinary',
+    '#16A34A',
+    'express',
+    '#0952D9',
+    'metro_express',
+    '#0952D9',
+    'ultra_deluxe',
+    '#7C3AED',
+    'super_luxury',
+    '#F97316',
+    'indra',
+    '#00C6D7',
+    'metro_luxury',
+    '#00C6D7',
+    'electric',
+    '#00C6D7',
+    'garuda',
+    '#4F46E5',
+    'garuda_plus',
+    '#4F46E5',
+    'amaravathi',
+    '#D97706',
+    'vennela',
+    '#4F46E5',
+    'dolphin_cruise',
+    '#4F46E5',
+    '#0952D9',
+  ];
+
   const busColorExpression: maplibregl.ExpressionSpecification = [
     'case',
     ['==', ['get', 'isSelected'], true],
     '#F97316',
     ['==', ['get', 'freshness'], 'fresh'],
-    '#0645E8',
+    categoryColorExpression,
     ['==', ['get', 'freshness'], 'stale'],
     '#64748B',
     '#DC2626',
@@ -394,7 +428,7 @@ function attachBusLayers(
       source: BUS_SOURCE_ID,
       filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'hasBearing'], false]],
       paint: {
-        'circle-radius': ['case', ['==', ['get', 'isSelected'], true], 8, 5.5],
+        'circle-radius': ['case', ['==', ['get', 'isSelected'], true], 8.5, 5.5],
         'circle-color': busColorExpression,
         'circle-stroke-width': 1.8,
         'circle-stroke-color': '#FFFFFF',
@@ -402,7 +436,7 @@ function attachBusLayers(
     });
   }
 
-  // Unclustered directional buses with rotated blue (#1746D1) glyph
+  // Unclustered directional buses with rotated category-tinted SVG glyph
   if (!map.getLayer('bus-unclustered-directional')) {
     map.addLayer({
       id: 'bus-unclustered-directional',
@@ -411,15 +445,15 @@ function attachBusLayers(
       filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'hasBearing'], true]],
       layout: {
         'icon-image': BUS_ICON_ID,
-        'icon-size': 0.66,
+        'icon-size': ['case', ['==', ['get', 'isSelected'], true], 0.82, 0.66],
         'icon-rotate': ['coalesce', ['get', 'bearing'], 0],
         'icon-rotation-alignment': 'map',
         'icon-allow-overlap': true,
       },
-    paint: {
+      paint: {
         'icon-color': busColorExpression,
         'icon-halo-color': '#FFFFFF',
-        'icon-halo-width': 1.4,
+        'icon-halo-width': 1.5,
       },
     });
   }
