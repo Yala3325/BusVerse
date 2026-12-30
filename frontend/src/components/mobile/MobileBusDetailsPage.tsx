@@ -162,7 +162,7 @@ export function MobileBusDetailsPage({
   }
 
   return (
-    <div className="min-h-[calc(100dvh-60px)] bg-bv-bg pb-24">
+    <div className="min-h-[calc(100dvh-60px)] bg-bv-bg flex flex-col">
       {/* Header Strip */}
       <div className="flex items-center justify-between gap-2 border-b border-bv-border bg-bv-surface px-3.5 py-2.5">
         <div className="flex items-center gap-2 min-w-0">
@@ -194,7 +194,7 @@ export function MobileBusDetailsPage({
         </button>
       </div>
 
-      <div className="mx-auto max-w-lg px-4 pt-4 space-y-4">
+      <div className="mx-auto w-full max-w-lg flex-1 px-4 pt-4 pb-6 space-y-4">
         {/* Large Actual Category Photo & Live Summary Card */}
         <section className="rounded-[16px] border border-bv-border bg-bv-surface p-4 shadow-sm space-y-3.5">
           <BusPhoto
@@ -403,7 +403,7 @@ export function MobileBusDetailsPage({
       </div>
 
       {/* Sticky Bottom Track Live Button */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-bv-border bg-bv-surface/95 px-4 py-3 backdrop-blur-sm">
+      <div className="sticky bottom-0 z-30 border-t border-bv-border bg-bv-surface/95 px-4 py-3 backdrop-blur-sm">
         <div className="mx-auto max-w-lg">
           <button
             type="button"

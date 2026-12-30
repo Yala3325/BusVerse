@@ -389,158 +389,160 @@ export function MobileLiveMapPage({
           </div>
 
           {selectedBus ? (
-            <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-3">
-              {/* Collapsed Row: Category Photograph + Name + Service No + Green Live + Speed + Timestamp */}
-              <div className="flex items-start justify-between gap-2.5">
-                <div className="flex items-start gap-3 min-w-0">
-                  <BusPhoto
-                    category={selectedCategory}
-                    rawServiceType={selectedBus.rawServiceType}
-                    language={language}
-                    className="h-16 w-16 shrink-0 rounded-[12px]"
-                  />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${busBadgeStyle.bg} ${busBadgeStyle.text} ${busBadgeStyle.border}`}
-                      >
-                        {busCategoryLabel}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          busLiveStatus.state === 'live'
-                            ? 'bg-[#16A34A] text-white'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {busLiveStatus.state === 'live' && (
-                          <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                        )}
-                        {busLiveStatus.label}
-                      </span>
-                    </div>
-                    <p className="mt-1 truncate text-sm font-bold text-bv-text">
-                      {selectedBus.serviceNumber
-                        ? `APSRTC · Service ${selectedBus.serviceNumber}`
-                        : selectedBus.registrationNumber || t(language, 'apsrtcBusLabel')}
-                    </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-medium text-bv-muted">
-                      <span className="inline-flex items-center gap-1 font-bold text-bv-text">
-                        <Gauge className="h-3.5 w-3.5 text-[#0952D9]" aria-hidden="true" />
-                        {selectedBus.speedKmh !== null
-                          ? `${selectedBus.speedKmh.toFixed(1)} km/h`
-                          : unknown}
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-[11px]">
-                        <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        {formatGpsTime(selectedBus.observedAt, unknown)}
-                      </span>
+            <>
+              <div className="flex-1 overflow-y-auto px-4 pb-3 space-y-3">
+                {/* Collapsed Row: Category Photograph + Name + Service No + Green Live + Speed + Timestamp */}
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <BusPhoto
+                      category={selectedCategory}
+                      rawServiceType={selectedBus.rawServiceType}
+                      language={language}
+                      className="h-16 w-16 shrink-0 rounded-[12px]"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${busBadgeStyle.bg} ${busBadgeStyle.text} ${busBadgeStyle.border}`}
+                        >
+                          {busCategoryLabel}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            busLiveStatus.state === 'live'
+                              ? 'bg-[#16A34A] text-white'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {busLiveStatus.state === 'live' && (
+                            <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                          )}
+                          {busLiveStatus.label}
+                        </span>
+                      </div>
+                      <p className="mt-1 truncate text-sm font-bold text-bv-text">
+                        {selectedBus.serviceNumber
+                          ? `APSRTC · Service ${selectedBus.serviceNumber}`
+                          : selectedBus.registrationNumber || t(language, 'apsrtcBusLabel')}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-medium text-bv-muted">
+                        <span className="inline-flex items-center gap-1 font-bold text-bv-text">
+                          <Gauge className="h-3.5 w-3.5 text-[#0952D9]" aria-hidden="true" />
+                          {selectedBus.speedKmh !== null
+                            ? `${selectedBus.speedKmh.toFixed(1)} km/h`
+                            : unknown}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[11px]">
+                          <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          {formatGpsTime(selectedBus.observedAt, unknown)}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Expanded Details: Reg, Corridor, Progress, Prev/Next Stop, Complete Stop List */}
-              {sheetExpanded && (
-                <div className="space-y-3 border-t border-bv-border pt-3 text-xs">
-                  <div className="grid grid-cols-2 gap-2 rounded-[12px] bg-bv-bg p-3">
-                    <div>
-                      <span className="block text-[10px] uppercase text-bv-muted">
-                        Origin → Destination
-                      </span>
-                      <strong className="text-bv-text">{busRouteLabel}</strong>
-                    </div>
-                    <div>
-                      <span className="block text-[10px] uppercase text-bv-muted">
-                        Registration / Depot
-                      </span>
-                      <strong className="text-bv-text">
-                        {selectedBus.registrationNumber ?? unknown}
-                        {selectedBus.depot ? ` · ${selectedBus.depot}` : ''}
-                      </strong>
-                    </div>
-                    {previousStop && (
+                {/* Expanded Details: Reg, Corridor, Progress, Prev/Next Stop, Complete Stop List */}
+                {sheetExpanded && (
+                  <div className="space-y-3 border-t border-bv-border pt-3 text-xs">
+                    <div className="grid grid-cols-2 gap-2 rounded-[12px] bg-bv-bg p-3">
                       <div>
                         <span className="block text-[10px] uppercase text-bv-muted">
-                          Previous Stop
+                          Origin → Destination
                         </span>
-                        <strong className="text-bv-text">{previousStop.stopName}</strong>
+                        <strong className="text-bv-text">{busRouteLabel}</strong>
                       </div>
-                    )}
-                    {nextStop && (
-                      <div>
-                        <span className="block text-[10px] uppercase text-bv-muted">Next Stop</span>
-                        <strong className="text-bv-text">{nextStop.stopName}</strong>
-                      </div>
-                    )}
-                    {selectedBus.latitude !== null && selectedBus.longitude !== null && (
                       <div>
                         <span className="block text-[10px] uppercase text-bv-muted">
-                          GPS Coordinates
-                        </span>
-                        <strong className="font-mono text-[11px] text-bv-text">
-                          {selectedBus.latitude.toFixed(4)}, {selectedBus.longitude.toFixed(4)}
-                        </strong>
-                      </div>
-                    )}
-                    {selectedBus.upcomingEtaAt && (
-                      <div>
-                        <span className="block text-[10px] uppercase text-bv-muted">
-                          Estimated Arrival
+                          Registration / Depot
                         </span>
                         <strong className="text-bv-text">
-                          {new Date(selectedBus.upcomingEtaAt).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                          {selectedBus.registrationNumber ?? unknown}
+                          {selectedBus.depot ? ` · ${selectedBus.depot}` : ''}
                         </strong>
                       </div>
+                      {previousStop && (
+                        <div>
+                          <span className="block text-[10px] uppercase text-bv-muted">
+                            Previous Stop
+                          </span>
+                          <strong className="text-bv-text">{previousStop.stopName}</strong>
+                        </div>
+                      )}
+                      {nextStop && (
+                        <div>
+                          <span className="block text-[10px] uppercase text-bv-muted">Next Stop</span>
+                          <strong className="text-bv-text">{nextStop.stopName}</strong>
+                        </div>
+                      )}
+                      {selectedBus.latitude !== null && selectedBus.longitude !== null && (
+                        <div>
+                          <span className="block text-[10px] uppercase text-bv-muted">
+                            GPS Coordinates
+                          </span>
+                          <strong className="font-mono text-[11px] text-bv-text">
+                            {selectedBus.latitude.toFixed(4)}, {selectedBus.longitude.toFixed(4)}
+                          </strong>
+                        </div>
+                      )}
+                      {selectedBus.upcomingEtaAt && (
+                        <div>
+                          <span className="block text-[10px] uppercase text-bv-muted">
+                            Estimated Arrival
+                          </span>
+                          <strong className="text-bv-text">
+                            {new Date(selectedBus.upcomingEtaAt).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+
+                    {activeStops.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-semibold text-bv-muted">
+                          <span>Journey progress</span>
+                          <span>{progressPct}%</span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-bv-bg">
+                          <div
+                            className="h-full rounded-full bg-[#0952D9]"
+                            style={{ width: `${Math.max(4, progressPct)}%` }}
+                          />
+                        </div>
+                        <ul className="max-h-36 overflow-y-auto divide-y divide-bv-border rounded-[12px] border border-bv-border px-3">
+                          {activeStops.map((s, idx) => {
+                            const done = currentIndex >= 0 && idx < currentIndex;
+                            const curr = currentIndex >= 0 && idx === currentIndex;
+                            return (
+                              <li
+                                key={`${s.stopId}-${s.stopSequence}`}
+                                className="flex items-center justify-between py-2 text-xs"
+                              >
+                                <span className="font-medium text-bv-text">
+                                  {done ? '✓ ' : curr ? '● ' : '○ '}
+                                  {s.stopName}
+                                </span>
+                                <span className="text-bv-muted tabular-nums">
+                                  {(s.arrivalTime ?? s.departureTime ?? '--:--').slice(0, 5)}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    )}
+
+                    {motionFlags.isInterpolated && busLiveStatus.state === 'live' && (
+                      <p className="text-[11px] text-bv-muted">{t(language, 'interpolatedRouteTag')}</p>
                     )}
                   </div>
+                )}
+              </div>
 
-                  {activeStops.length > 0 && (
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] font-semibold text-bv-muted">
-                        <span>Journey progress</span>
-                        <span>{progressPct}%</span>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-bv-bg">
-                        <div
-                          className="h-full rounded-full bg-[#0952D9]"
-                          style={{ width: `${Math.max(4, progressPct)}%` }}
-                        />
-                      </div>
-                      <ul className="max-h-36 overflow-y-auto divide-y divide-bv-border rounded-[12px] border border-bv-border px-3">
-                        {activeStops.map((s, idx) => {
-                          const done = currentIndex >= 0 && idx < currentIndex;
-                          const curr = currentIndex >= 0 && idx === currentIndex;
-                          return (
-                            <li
-                              key={`${s.stopId}-${s.stopSequence}`}
-                              className="flex items-center justify-between py-2 text-xs"
-                            >
-                              <span className="font-medium text-bv-text">
-                                {done ? '✓ ' : curr ? '● ' : '○ '}
-                                {s.stopName}
-                              </span>
-                              <span className="text-bv-muted tabular-nums">
-                                {(s.arrivalTime ?? s.departureTime ?? '--:--').slice(0, 5)}
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  )}
-
-                  {motionFlags.isInterpolated && busLiveStatus.state === 'live' && (
-                    <p className="text-[11px] text-bv-muted">{t(language, 'interpolatedRouteTag')}</p>
-                  )}
-                </div>
-              )}
-
-              {/* Action Buttons Row */}
-              <div className="flex items-center gap-2">
+              {/* Sticky Action Footer inside Bottom Sheet */}
+              <div className="flex shrink-0 items-center gap-2 border-t border-bv-border bg-bv-surface px-4 py-3">
                 <button
                   type="button"
                   disabled={selectedBus.latitude === null || selectedBus.longitude === null}
@@ -581,7 +583,7 @@ export function MobileLiveMapPage({
                   <span>{language === 'te' ? 'వివరాలు' : 'Details'}</span>
                 </button>
               </div>
-            </div>
+            </>
           ) : (
             <div className="flex-1 overflow-y-auto px-4 pb-3 space-y-2">
               <div className="flex items-center justify-between">

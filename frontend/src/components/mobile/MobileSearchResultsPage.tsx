@@ -576,6 +576,15 @@ export function MobileSearchResultsPage({
                   : `route:${mainLeg.routeId}`;
                 const isSaved = savedItems.some((item) => item.id === saveId);
 
+                const hasExpandableInfo = Boolean(
+                  matchedVehicle?.registrationNumber ||
+                    (matchedVehicle?.speedKmh !== null && matchedVehicle?.speedKmh !== undefined) ||
+                    matchedVehicle?.upcomingStopName ||
+                    (typeof matchedVehicle?.seatsFree === 'number' &&
+                      typeof matchedVehicle?.seatsTotal === 'number') ||
+                    matchedVehicle?.upcomingEtaAt,
+                );
+
                 return (
                   <li
                     key={cardKey}
@@ -710,8 +719,8 @@ export function MobileSearchResultsPage({
                       </div>
                     </div>
 
-                    {/* Secondary Info Collapsible Drawer */}
-                    {(matchedVehicle || distanceText) && (
+                    {/* Secondary Info Collapsible Drawer (rendered only when live fields exist) */}
+                    {hasExpandableInfo && (
                       <div className="mt-2.5">
                         <button
                           type="button"

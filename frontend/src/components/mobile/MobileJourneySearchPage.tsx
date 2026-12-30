@@ -2,6 +2,7 @@ import {
   ArrowUpDown,
   Bookmark,
   Calendar,
+  ChevronDown,
   ChevronRight,
   Compass,
   Crosshair,
@@ -458,6 +459,7 @@ export function MobileJourneySearchPage({
                   </span>
                 </div>
               </div>
+              <ChevronDown className="h-5 w-5 shrink-0 text-bv-muted" aria-hidden="true" />
 
               <input
                 ref={dateInputRef}
@@ -472,7 +474,7 @@ export function MobileJourneySearchPage({
                     journeyDate: e.target.value || todayIso,
                   })
                 }
-                className="h-10 w-28 cursor-pointer rounded-lg border border-bv-border bg-bv-surface px-2 text-xs font-semibold text-bv-text"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
               />
             </div>
 
