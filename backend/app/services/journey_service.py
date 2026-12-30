@@ -861,10 +861,16 @@ def plan_journey_detailed(
                 if int(sr.stop_sequence) > cur:
                     max_seq_by_trip[sr.trip_id] = int(sr.stop_sequence)
 
+        matched_trip_set = set(matched_trip_ids)
         dedup_signatures: set[tuple[str, str, str, str, str]] = set()
         seen_trip_service_keys: set[tuple[str, str]] = set()
 
-        for trip_id, trip_rows in pairs_by_trip.items():
+        # Process trips with live vehicle candidates before unmatched duplicates so live matches win deduplication
+        ordered_trips = sorted(
+            pairs_by_trip.items(),
+            key=lambda kv: (0 if kv[0] in matched_trip_set else 1, kv[0]),
+        )
+        for trip_id, trip_rows in ordered_trips:
             forward_rows = [r for r in trip_rows if int(r.seq_a) < int(r.seq_b)]
             if not forward_rows:
                 _record_rejection(
@@ -1059,9 +1065,10 @@ def plan_journey_detailed(
                         )
                         continue
 
-                # Deduplicate identical corridor departures (different tripIds representing same trip)
+                short_name = (row.trip_short_name or row.route_short_name or "").strip()
+                # Deduplicate identical corridor departures across merged/legacy routes and duplicate tripIds
                 sig_key = (
-                    row.route_id,
+                    short_name or row.route_id,
                     row.from_stop_id,
                     row.to_stop_id,
                     norm_dep_str or "",
@@ -1072,7 +1079,7 @@ def plan_journey_detailed(
                         trip_id,
                         row.route_id,
                         "DUPLICATE_TRIP",
-                        f"Duplicate corridor departure on route {row.route_id} at {norm_dep_str}.",
+                        f"Duplicate corridor departure on {short_name or row.route_id} at {norm_dep_str}.",
                     )
                     continue
 
@@ -1080,7 +1087,6 @@ def plan_journey_detailed(
                 dedup_signatures.add(sig_key)
 
                 dur = _compute_duration_minutes(row.departure_time, row.arrival_time)
-                short_name = (row.trip_short_name or row.route_short_name or "").strip()
 
                 # Classify honest Stage 13 availability status
                 if is_live_fresh:

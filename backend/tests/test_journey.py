@@ -331,7 +331,9 @@ def test_strict_availability_filtering_only_returns_two_eligible_confirmed_servi
     assert res.diagnostics.alreadyDepartedExcluded == 2
 
 
-def test_single_daily_calendar_flags_unconfirmed_and_repeated_stop_pair(tmp_path: Path) -> None:
+def test_single_daily_calendar_flags_unconfirmed_and_repeated_stop_pair(
+    tmp_path: Path, monkeypatch
+) -> None:
     """
     Verify single daily catch-all calendar emits SCHEDULED_UNCONFIRMED (not false confirmed),
     and repeated/circular stop trips pick the later upcoming boarding pair cleanly.

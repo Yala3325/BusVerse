@@ -62,7 +62,7 @@ Empirical inspection of `https://sanchariyatra.vercel.app/api/v1/journey` alongs
   - Enforced `ZoneInfo("Asia/Kolkata")` clock & date resolution.
   - Added strict station-group boundary matching, `pickup_type`/`drop_off_type` enforcement, repeated/circular stop selection, and overnight `>= 24:00:00` `(service_date = target_date - 1)` handling.
   - Integrated GTFS `calendar.txt` + `calendar_dates.txt` checks and honest availability classification (`LIVE_APPROACHING`, `SCHEDULED`, `DELAYED`, `SCHEDULED_UNCONFIRMED`, `PASSED_BOARDING_STOP`, `COMPLETED`, `CANCELLED`).
-  - Added `(trip_id, service_date)` + corridor signature deduplication, bounded 1-transfer routing (detour cap `1.85×` straight-line distance & `10–180 min` wait, 1 best hub per route pair), `GET /api/v1/journey/search` separated counts, and dev diagnostics (`diagnostics` only populated when `APP_ENV != "production"` & `debug=true`).
+  - Added `(trip_id, service_date)` + cross-route corridor signature deduplication `(trip_short_name or route_short_name or route_id, from_stop_id, to_stop_id, dep, arr)` prioritizing trips with active live matches, bounded 1-transfer routing (detour cap `1.85×` straight-line distance & `10–180 min` wait, 1 best hub per route pair), `GET /api/v1/journey/search` separated counts, and dev diagnostics (`diagnostics` only populated when `APP_ENV != "production"` & `debug=true`).
 - **[`tests/test_journey.py`](file:///d:/BusVerse/backend/tests/test_journey.py)**: Added 2 comprehensive automated regression suites verifying the 2-eligible-services fixture (filtering 10 invalid/departed/cancelled/skipped/passed/duplicate/reverse-direction/depot candidates) + single-daily `SCHEDULED_UNCONFIRMED` + circular loop stop pair selection + `/api/v1/journey/search`.
 
 ### Serverless & Frontend (`D:\BusVerse\frontend`)
@@ -98,12 +98,19 @@ Empirical inspection of `https://sanchariyatra.vercel.app/api/v1/journey` alongs
 
 ## 6. Automated Tests, Build & Deployment Instructions
 
-*(Note: In this Windows sandbox session, shell execution via `run_command` failed with `Access is denied..`; run the following commands locally in PowerShell to verify tests, build, push to Render + Vercel, and confirm live operation.)*
+### Observed Verification Status
+- **Frontend unit tests (`npm test` / `vitest run`):** `14 passed (14)` in `src/utils/__tests__/busverse.test.ts` (observed on user run).
+- **Frontend production build (`tsc --noEmit && vite build`):** Passed (`✓ 2577 modules transformed`) (observed on user run).
+- **Backend pytest (`pytest -v`):** Previous run had `20 passed, 2 failed` (`AssertionError: assert 3 == 2` due to `sig_key` using `row.route_id` instead of normalized `short_name`, and `NameError: name 'monkeypatch' is not defined` in `test_journey.py`). Both fixes are now applied in `journey_service.py` and `tests/test_journey.py` and are ready to re-verify.
+
+*(Note: In this Windows sandbox session, shell execution via `run_command` failed with `Access is denied..`; run the following commands locally in PowerShell to verify the full 22-test backend suite, confirm frontend tests/build, and push to Render + Vercel.)*
 
 ### Run Backend & Frontend Tests + Production Build
 ```powershell
-cd D:\BusVerse\backend; .\.venv\Scripts\python.exe -m app.services.gtfs_importer; .\.venv\Scripts\pytest.exe -v; cd D:\BusVerse\frontend; npm test; npm run build
+cd D:\BusVerse\backend; .\.venv\Scripts\pytest.exe -v; cd D:\BusVerse\frontend; npm test; npm run build
 ```
+
+> **Note:** Also re-run `.\.venv\Scripts\python.exe -m app.services.gtfs_importer` when rebuilding the local/Render SQLite database for the updated GTFS schema (`gtfs_agency`, `gtfs_calendar`, `gtfs_calendar_dates`, `gtfs_frequencies`).
 
 ### Commit & Push to GitHub (Triggers Render Backend Rebuild + Vercel Production Deploy)
 ```powershell
