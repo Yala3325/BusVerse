@@ -35,7 +35,9 @@ import {
   normalizeBusType,
 } from '@/utils/busCategories';
 import { t } from '@/utils/i18n';
+import { AP_CENTER } from '@/utils/mapConfig';
 import { computeTripProgress, haversineMeters } from '@/utils/roadMatch';
+import { filterVehiclesWithinRange, NEAR_BUS_RANGE_METERS } from '@/utils/vehicleFilters';
 
 const RadarViewport = lazy(() => import('@/components/RadarViewport'));
 
@@ -58,6 +60,7 @@ interface MobileLiveMapPageProps {
   routeFitToken: number;
   isFollowing: boolean;
   usingCachedSnapshot: boolean;
+  rangeCenter?: { longitude: number; latitude: number } | null;
   statusMessage: string | null;
   mapRef: RefObject<RadarViewportHandle>;
   onSearchChange: (q: string) => void;
@@ -122,6 +125,7 @@ export function MobileLiveMapPage({
   routeFitToken,
   isFollowing,
   usingCachedSnapshot,
+  rangeCenter = null,
   statusMessage,
   mapRef,
   onSearchChange,
@@ -145,6 +149,9 @@ export function MobileLiveMapPage({
   const [detent, setDetent] = useState<SheetDetent>('collapsed');
   const [shareToast, setShareToast] = useState(false);
   const [followPausedByDrag, setFollowPausedByDrag] = useState(false);
+  const [viewportCenter, setViewportCenter] = useState<{ longitude: number; latitude: number } | null>(
+    null,
+  );
   const dragStartYRef = useRef<number | null>(null);
   const [motionFlags, setMotionFlags] = useState<{
     isInterpolated: boolean;
@@ -293,7 +300,22 @@ export function MobileLiveMapPage({
           ? 'bg-red-100 text-[#DC2626] border border-red-300'
           : 'bg-[#FFF9F0] text-[#65564F] border border-[#E9DAC8]';
 
-  const previewList = filteredVehicles.slice(0, 40);
+  const activeAnchor = viewportCenter ?? rangeCenter ?? {
+    longitude: AP_CENTER[0],
+    latitude: AP_CENTER[1],
+  };
+
+  const nearFilteredVehicles = searchQuery.trim()
+    ? filteredVehicles
+    : filterVehiclesWithinRange(
+        filteredVehicles,
+        activeAnchor.longitude,
+        activeAnchor.latitude,
+        NEAR_BUS_RANGE_METERS,
+        selectedBus?.vehicleId ?? null,
+      );
+
+  const previewList = nearFilteredVehicles.slice(0, 40);
   const serviceBadgeText = selectedBus?.serviceNumber || selectedBus?.registrationNumber || null;
 
   return (
@@ -415,6 +437,7 @@ export function MobileLiveMapPage({
             endpointPalette="mobile"
             routeFitToken={routeFitToken}
             bottomPaddingPx={selectedBus ? 185 : 0}
+            rangeCenter={rangeCenter}
             isFollowing={isFollowing}
             usingCachedSnapshot={usingCachedSnapshot}
             feedErrorMessage={null}
@@ -429,6 +452,7 @@ export function MobileLiveMapPage({
             onRetryFeed={onRetryFeed}
             onOpenAttribution={onOpenAttribution}
             onMotionFlagsChange={setMotionFlags}
+            onViewportCenterChange={setViewportCenter}
           />
         </Suspense>
 

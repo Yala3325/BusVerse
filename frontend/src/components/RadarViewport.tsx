@@ -31,12 +31,54 @@ import {
   FALLBACK_MAP_STYLE,
   MAP_STYLES,
 } from '@/utils/mapConfig';
-import { computeRouteArcLengths, splitRouteAtDistance } from '@/utils/roadMatch';
+import { computeRouteArcLengths, haversineMeters, splitRouteAtDistance } from '@/utils/roadMatch';
+import {
+  filterVehiclesWithinRange,
+  NEAR_BUS_RANGE_KM,
+  NEAR_BUS_RANGE_METERS,
+} from '@/utils/vehicleFilters';
 import { type SelectedVehiclePosition, VehicleMotionEngine } from '@/utils/vehicleMotion';
 import { ErrorBanner } from './StateViews';
 
 const BUS_SOURCE_ID = 'busverse-vehicles';
 const ROUTE_OVERLAY_SOURCE_ID = 'busverse-route-overlay';
+const RANGE_CIRCLE_SOURCE_ID = 'busverse-range-circle';
+
+function buildRangeCircleGeoJson(
+  centerLng: number,
+  centerLat: number,
+  radiusMeters = NEAR_BUS_RANGE_METERS,
+): GeoJSON.FeatureCollection<GeoJSON.Polygon> {
+  const steps = 64;
+  const earthRadiusM = 6_371_000;
+  const latRad = (centerLat * Math.PI) / 180;
+  const lonRad = (centerLng * Math.PI) / 180;
+  const d = radiusMeters / earthRadiusM;
+  const coords: Array<[number, number]> = [];
+  for (let i = 0; i <= steps; i++) {
+    const brg = (i / steps) * 2 * Math.PI;
+    const pLat = Math.asin(
+      Math.sin(latRad) * Math.cos(d) + Math.cos(latRad) * Math.sin(d) * Math.cos(brg),
+    );
+    const pLon =
+      lonRad +
+      Math.atan2(
+        Math.sin(brg) * Math.sin(d) * Math.cos(latRad),
+        Math.cos(d) - Math.sin(latRad) * Math.sin(pLat),
+      );
+    coords.push([(pLon * 180) / Math.PI, (pLat * 180) / Math.PI]);
+  }
+  return {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: { type: 'Polygon', coordinates: [coords] },
+        properties: { radiusKm: NEAR_BUS_RANGE_KM },
+      },
+    ],
+  };
+}
 
 function createSelectedBusMarkerElement(
   category: BusCategory,
@@ -123,6 +165,7 @@ interface RadarViewportProps {
   endpointPalette?: 'default' | 'mobile';
   routeFitToken?: number;
   bottomPaddingPx?: number;
+  rangeCenter?: { longitude: number; latitude: number } | null;
   isFollowing: boolean;
   usingCachedSnapshot?: boolean;
   feedErrorMessage: string | null;
@@ -134,6 +177,7 @@ interface RadarViewportProps {
   onRetryFeed: () => void;
   onOpenAttribution: () => void;
   onMotionFlagsChange?: (flags: { isInterpolated: boolean; isRoadMatched: boolean }) => void;
+  onViewportCenterChange?: (center: { longitude: number; latitude: number }) => void;
 }
 
 function buildRouteOverlayGeoJson(
@@ -263,10 +307,39 @@ function attachBusLayers(
   map: maplibregl.Map,
   geojson: GeoJSON.FeatureCollection<GeoJSON.Point>,
   routeGeoJson: GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point>,
+  rangeGeoJson: GeoJSON.FeatureCollection<GeoJSON.Polygon>,
 ): void {
   applyReferenceLightMapColors(map);
   attach3DBuildingsLayer(map);
   const fontStack = resolveStyleFontStack(map);
+
+  if (!map.getSource(RANGE_CIRCLE_SOURCE_ID)) {
+    map.addSource(RANGE_CIRCLE_SOURCE_ID, { type: 'geojson', data: rangeGeoJson });
+  }
+  if (!map.getLayer('near-range-fill')) {
+    map.addLayer({
+      id: 'near-range-fill',
+      type: 'fill',
+      source: RANGE_CIRCLE_SOURCE_ID,
+      paint: {
+        'fill-color': '#C44317',
+        'fill-opacity': 0.035,
+      },
+    });
+  }
+  if (!map.getLayer('near-range-outline')) {
+    map.addLayer({
+      id: 'near-range-outline',
+      type: 'line',
+      source: RANGE_CIRCLE_SOURCE_ID,
+      paint: {
+        'line-color': '#C44317',
+        'line-width': 1.5,
+        'line-opacity': 0.42,
+        'line-dasharray': [4, 4],
+      },
+    });
+  }
 
   if (!map.getSource(ROUTE_OVERLAY_SOURCE_ID)) {
     map.addSource(ROUTE_OVERLAY_SOURCE_ID, { type: 'geojson', data: routeGeoJson });
@@ -519,6 +592,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       endpointPalette = 'default',
       routeFitToken = 0,
       bottomPaddingPx = 0,
+      rangeCenter = null,
       isFollowing,
       usingCachedSnapshot = false,
       feedErrorMessage,
@@ -530,6 +604,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       onRetryFeed: _onRetryFeed,
       onOpenAttribution,
       onMotionFlagsChange,
+      onViewportCenterChange,
     },
     ref,
   ) {
@@ -553,6 +628,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
     const onSelectVehicleRef = useRef(onSelectVehicle);
     const onStopFollowingRef = useRef(onStopFollowing);
     const onMotionFlagsRef = useRef(onMotionFlagsChange);
+    const onViewportCenterChangeRef = useRef(onViewportCenterChange);
     const lastFlagsRef = useRef<{ isInterpolated: boolean; isRoadMatched: boolean }>({
       isInterpolated: false,
       isRoadMatched: false,
@@ -561,8 +637,33 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
     const cameraBusyUntilRef = useRef(0);
     const lastFittedTokenRef = useRef(0);
 
+    const [activeRangeCenter, setActiveRangeCenter] = useState<[number, number]>(() => {
+      if (rangeCenter) return [rangeCenter.longitude, rangeCenter.latitude];
+      if (endpointMarkers) return [endpointMarkers.origin.longitude, endpointMarkers.origin.latitude];
+      const initSel = selectedVehicleId
+        ? vehicles.find((v) => v.vehicleId === selectedVehicleId)
+        : null;
+      if (initSel && initSel.longitude !== null && initSel.latitude !== null) {
+        return [initSel.longitude, initSel.latitude];
+      }
+      return AP_CENTER;
+    });
+
+    // Restrict map vehicles strictly to real available buses within 30 km of activeRangeCenter.
+    const nearVehicles = useMemo(
+      () =>
+        filterVehiclesWithinRange(
+          vehicles,
+          activeRangeCenter[0],
+          activeRangeCenter[1],
+          NEAR_BUS_RANGE_METERS,
+          selectedVehicleId,
+        ),
+      [vehicles, activeRangeCenter, selectedVehicleId],
+    );
+
     languageRef.current = language;
-    vehiclesRef.current = vehicles;
+    vehiclesRef.current = nearVehicles;
     selectedVehicleIdRef.current = selectedVehicleId;
     routeOverlayRef.current = routeOverlay;
     isFollowingRef.current = isFollowing;
@@ -572,11 +673,12 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
     onSelectVehicleRef.current = onSelectVehicle;
     onStopFollowingRef.current = onStopFollowing;
     onMotionFlagsRef.current = onMotionFlagsChange;
+    onViewportCenterChangeRef.current = onViewportCenterChange;
 
     const initialGeoJson = useMemo(
       () =>
         motionEngineRef.current.sampleFrame(
-          vehicles,
+          nearVehicles,
           selectedVehicleId,
           routeOverlay,
           performance.now(),
@@ -587,6 +689,9 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
     );
     const latestGeoJsonRef = useRef(initialGeoJson);
     const latestRouteGeoJsonRef = useRef(buildRouteOverlayGeoJson(routeOverlay, null));
+    const latestRangeGeoJsonRef = useRef(
+      buildRangeCircleGeoJson(activeRangeCenter[0], activeRangeCenter[1]),
+    );
 
     const [isLoading, setIsLoading] = useState(true);
     const [mapError, setMapError] = useState<string | null>(null);
@@ -608,18 +713,23 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         },
         resetView: () => {
           cameraBusyUntilRef.current = performance.now() + 650;
+          const targetCenter: [number, number] = rangeCenter
+            ? [rangeCenter.longitude, rangeCenter.latitude]
+            : AP_CENTER;
+          setActiveRangeCenter(targetCenter);
           mapRef.current?.flyTo({
-            center: AP_CENTER,
-            zoom: AP_DEFAULT_ZOOM,
+            center: targetCenter,
+            zoom: 10.6,
             pitch: viewMode === '3d' ? 52 : 0,
             bearing: 0,
             duration: 600,
           });
         },
-        flyToLocation: (longitude: number, latitude: number, zoom = 13, showUserPin = false) => {
+        flyToLocation: (longitude: number, latitude: number, zoom = 11.2, showUserPin = false) => {
           const map = mapRef.current;
           if (!map) return;
 
+          setActiveRangeCenter([longitude, latitude]);
           if (showUserPin) {
             if (!userMarkerRef.current) {
               const dot = document.createElement('div');
@@ -649,8 +759,8 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
           fadeDuration: 0,
           container,
           style: MAP_STYLES[initialThemeRef.current],
-          center: AP_CENTER,
-          zoom: AP_DEFAULT_ZOOM,
+          center: activeRangeCenter,
+          zoom: endpointMarkers || routeOverlay ? AP_DEFAULT_ZOOM : 10.6,
           minZoom: AP_MIN_ZOOM,
           maxZoom: AP_MAX_ZOOM,
           maxBounds: AP_MAX_BOUNDS,
@@ -668,12 +778,22 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       const handleLoad = () => {
         setIsLoading(false);
         setMapError(null);
-        attachBusLayers(map, latestGeoJsonRef.current, latestRouteGeoJsonRef.current);
+        attachBusLayers(
+          map,
+          latestGeoJsonRef.current,
+          latestRouteGeoJsonRef.current,
+          latestRangeGeoJsonRef.current,
+        );
       };
 
       const handleStyleLoad = () => {
         setMapError(null);
-        attachBusLayers(map, latestGeoJsonRef.current, latestRouteGeoJsonRef.current);
+        attachBusLayers(
+          map,
+          latestGeoJsonRef.current,
+          latestRouteGeoJsonRef.current,
+          latestRangeGeoJsonRef.current,
+        );
       };
 
       const handleZoom = () => {
@@ -682,6 +802,16 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
 
       const handleMoveEnd = () => {
         setViewportMoveToken((n) => n + 1);
+        const c = map.getCenter();
+        setActiveRangeCenter((prev) => {
+          const moved = haversineMeters(prev[0], prev[1], c.lng, c.lat);
+          const threshold = isFollowingRef.current ? 2000 : 500;
+          if (moved >= threshold) {
+            onViewportCenterChangeRef.current?.({ longitude: c.lng, latitude: c.lat });
+            return [c.lng, c.lat];
+          }
+          return prev;
+        });
       };
 
       const handleError = (event: { error?: unknown }) => {
@@ -778,15 +908,45 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       };
     }, [reloadToken]);
 
+    // Sync 30 km anchor + pin when user's GPS location arrives or updates.
+    useEffect(() => {
+      if (!rangeCenter) return;
+      const next: [number, number] = [rangeCenter.longitude, rangeCenter.latitude];
+      setActiveRangeCenter(next);
+      onViewportCenterChangeRef.current?.(rangeCenter);
+      const map = mapRef.current;
+      if (!map) return;
+      if (!userMarkerRef.current) {
+        const dot = document.createElement('div');
+        dot.className =
+          'h-4 w-4 rounded-full border-2 border-white bg-[#1746D1] shadow-md ring-4 ring-[#1746D1]/25';
+        userMarkerRef.current = new maplibregl.Marker({ element: dot });
+      }
+      userMarkerRef.current.setLngLat(next).addTo(map);
+      if (!selectedVehicleIdRef.current && !routeOverlayRef.current && !endpointMarkers) {
+        map.flyTo({ center: next, zoom: 10.8, duration: 600 });
+      }
+    }, [rangeCenter?.longitude, rangeCenter?.latitude]);
+
+    // Update the dashed 30 km boundary ring GeoJSON whenever activeRangeCenter changes.
+    useEffect(() => {
+      const circle = buildRangeCircleGeoJson(activeRangeCenter[0], activeRangeCenter[1]);
+      latestRangeGeoJsonRef.current = circle;
+      const src = mapRef.current?.getSource(RANGE_CIRCLE_SOURCE_ID) as
+        | maplibregl.GeoJSONSource
+        | undefined;
+      src?.setData(circle);
+    }, [activeRangeCenter]);
+
     // Prefetch and cache verified GTFS shapes for visible moving buses in viewport.
     useEffect(() => {
       const map = mapRef.current;
-      if (!map || vehicles.length === 0) return;
+      if (!map || nearVehicles.length === 0) return;
 
       const controller = new AbortController();
       const timer = window.setTimeout(() => {
         const bounds = map.getBounds();
-        const inView = vehicles.filter((v) => {
+        const inView = nearVehicles.filter((v) => {
           if (v.latitude === null || v.longitude === null) return false;
           if (v.freshness !== 'fresh' || v.speedKmh === null || v.speedKmh < 3) return false;
           if (!v.tripId && !v.routeId) return false;
@@ -822,13 +982,13 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         window.clearTimeout(timer);
         controller.abort();
       };
-    }, [vehicles, selectedVehicleId, viewportMoveToken]);
+    }, [nearVehicles, selectedVehicleId, viewportMoveToken]);
 
     // Drive continuous road-constrained GeoJSON updates via requestAnimationFrame, pausing when hidden or cached.
     useEffect(() => {
       const engine = motionEngineRef.current;
       const shouldAnimate = engine.ingest(
-        vehicles,
+        nearVehicles,
         selectedVehicleId,
         routeOverlay,
         !usingCachedSnapshot,
@@ -1040,7 +1200,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         document.removeEventListener('visibilitychange', handleVisibility);
         if (rafId) window.cancelAnimationFrame(rafId);
       };
-    }, [vehicles, selectedVehicleId, routeOverlay, shapeRevision, usingCachedSnapshot]);
+    }, [nearVehicles, selectedVehicleId, routeOverlay, shapeRevision, usingCachedSnapshot]);
 
     // Update cleared route overlay cleanly when routeOverlay resets to null
     useEffect(() => {
@@ -1222,11 +1382,30 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
           </div>
         )}
 
-        {!isLoading && !feedErrorMessage && totalUnfilteredCount > 0 && vehicles.length === 0 && (
+        {!endpointMarkers && !mapError && (
+          <div className="pointer-events-none absolute right-16 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-[#E9DAC8] bg-[#FFFAF3]/95 px-2.5 py-1 text-[11px] font-bold text-[#41091B] shadow-sm backdrop-blur-sm">
+            <span className="h-2 w-2 rounded-full bg-[#15803D]" aria-hidden="true" />
+            <span>
+              {language === 'te'
+                ? `${NEAR_BUS_RANGE_KM} కి.మీ పరిధి · ${nearVehicles.length}`
+                : `${NEAR_BUS_RANGE_KM} km range · ${nearVehicles.length}`}
+            </span>
+          </div>
+        )}
+
+        {!isLoading && !feedErrorMessage && totalUnfilteredCount > 0 && nearVehicles.length === 0 && (
           <div className="absolute left-3 top-3 z-20 flex items-center gap-3 rounded-lg border border-bv-border bg-bv-surface px-3.5 py-2.5 text-xs shadow-md">
             <div>
-              <p className="font-semibold text-bv-text">{t(language, 'noResultsTitle')}</p>
-              <p className="text-bv-muted">{t(language, 'noResultsBody')}</p>
+              <p className="font-semibold text-bv-text">
+                {language === 'te'
+                  ? `${NEAR_BUS_RANGE_KM} కి.మీ పరిధిలో బస్సులు లేవు`
+                  : `No available buses within ${NEAR_BUS_RANGE_KM} km`}
+              </p>
+              <p className="text-bv-muted">
+                {language === 'te'
+                  ? 'మ్యాప్‌ను సమీప పట్టణం వైపు జరపండి లేదా రీసెట్ చేయండి.'
+                  : 'Pan the map toward a town or tap Reset to recenter.'}
+              </p>
             </div>
             <button
               type="button"

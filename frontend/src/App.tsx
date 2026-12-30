@@ -117,6 +117,9 @@ export function App() {
   const [mapHint, setMapHint] = useState<string | null>(null);
   const [attributionOpen, setAttributionOpen] = useState(false);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
+  const [userLocation, setUserLocation] = useState<{ longitude: number; latitude: number } | null>(
+    null,
+  );
   const [isFollowing, setIsFollowing] = useState(false);
   const [routeOverlay, setRouteOverlay] = useState<RouteDetail | null>(null);
   const [routeFitToken, setRouteFitToken] = useState(0);
@@ -335,6 +338,44 @@ export function App() {
     });
   };
 
+  // Silently adopt user's GPS center on mount if geolocation permission is already granted.
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return;
+    let active = true;
+    const loadGrantedPosition = () => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (active) {
+            setUserLocation({
+              longitude: pos.coords.longitude,
+              latitude: pos.coords.latitude,
+            });
+          }
+        },
+        () => {
+          // Ignore silent geolocation read errors cleanly.
+        },
+        { enableHighAccuracy: false, maximumAge: 120_000, timeout: 6000 },
+      );
+    };
+
+    if ('permissions' in navigator && typeof navigator.permissions?.query === 'function') {
+      void navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((status) => {
+          if (active && status.state === 'granted') {
+            loadGrantedPosition();
+          }
+        })
+        .catch(() => {
+          // Permissions API unsupported; wait for explicit Locate action.
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleLocate = () => {
     if (!('geolocation' in navigator)) {
       setMapHint(t(language, 'geolocationUnsupported'));
@@ -344,7 +385,11 @@ export function App() {
     navigator.geolocation.getCurrentPosition(
       (position) => {
         setMapHint(null);
-        mapRef.current?.flyToLocation(position.coords.longitude, position.coords.latitude, 13, true);
+        setUserLocation({
+          longitude: position.coords.longitude,
+          latitude: position.coords.latitude,
+        });
+        mapRef.current?.flyToLocation(position.coords.longitude, position.coords.latitude, 11.2, true);
       },
       () => {
         setMapHint(t(language, 'geolocationDenied'));
@@ -613,6 +658,7 @@ export function App() {
                 routeFitToken={routeFitToken}
                 isFollowing={isFollowing}
                 usingCachedSnapshot={usingCachedSnapshot}
+                rangeCenter={userLocation}
                 statusMessage={mapHint}
                 mapRef={mapRef}
                 onSearchChange={setSearchQuery}
@@ -837,6 +883,7 @@ export function App() {
               isFollowing={isFollowing}
               isSaved={isSelectedBusSaved}
               usingCachedSnapshot={usingCachedSnapshot}
+              rangeCenter={userLocation}
               feedErrorMessage={feedErrorMessage}
               statusMessage={mapHint}
               mapRef={mapRef}
@@ -879,6 +926,7 @@ export function App() {
               isFollowing={isFollowing}
               isSaved={isSelectedBusSaved}
               usingCachedSnapshot={usingCachedSnapshot}
+              rangeCenter={userLocation}
               feedErrorMessage={feedErrorMessage}
               statusMessage={mapHint}
               mapRef={mapRef}

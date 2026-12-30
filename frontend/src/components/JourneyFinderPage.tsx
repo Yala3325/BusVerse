@@ -54,6 +54,7 @@ interface JourneyFinderPageProps {
   isFollowing: boolean;
   isSaved: boolean;
   usingCachedSnapshot?: boolean;
+  rangeCenter?: { longitude: number; latitude: number } | null;
   feedErrorMessage: string | null;
   statusMessage: string | null;
   mapRef: RefObject<RadarViewportHandle>;
@@ -136,6 +137,7 @@ export function JourneyFinderPage({
   isFollowing,
   isSaved,
   usingCachedSnapshot = false,
+  rangeCenter = null,
   feedErrorMessage,
   statusMessage,
   mapRef,
@@ -672,6 +674,7 @@ export function JourneyFinderPage({
               routeOverlay={routeOverlay}
               endpointMarkers={endpointMarkers}
               routeFitToken={routeFitToken}
+              rangeCenter={rangeCenter}
               isFollowing={isFollowing}
               usingCachedSnapshot={usingCachedSnapshot}
               feedErrorMessage={feedErrorMessage}

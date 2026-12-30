@@ -1,4 +1,8 @@
 import type { BusCategory, GpsFreshness, VehicleObservation } from '@/types/transit';
+import { haversineMeters } from '@/utils/roadMatch';
+
+export const NEAR_BUS_RANGE_KM = 30;
+export const NEAR_BUS_RANGE_METERS = NEAR_BUS_RANGE_KM * 1000;
 
 export type FreshnessFilter = 'all' | GpsFreshness;
 
@@ -13,6 +17,27 @@ export interface VehicleFilterCriteria {
  */
 export function isAvailableVehicle(bus: VehicleObservation): boolean {
   return bus.freshness !== 'unavailable' && bus.latitude !== null && bus.longitude !== null;
+}
+
+/**
+ * Filters vehicles to genuine available buses strictly within `maxDistanceMeters` (default 30 km)
+ * of `[centerLongitude, centerLatitude]`, always preserving an explicitly selected bus.
+ */
+export function filterVehiclesWithinRange(
+  vehicles: VehicleObservation[],
+  centerLongitude: number,
+  centerLatitude: number,
+  maxDistanceMeters = NEAR_BUS_RANGE_METERS,
+  selectedVehicleId: string | null = null,
+): VehicleObservation[] {
+  return vehicles.filter((bus) => {
+    if (!isAvailableVehicle(bus)) return false;
+    if (selectedVehicleId && bus.vehicleId === selectedVehicleId) return true;
+    return (
+      haversineMeters(centerLongitude, centerLatitude, bus.longitude!, bus.latitude!) <=
+      maxDistanceMeters
+    );
+  });
 }
 
 /**

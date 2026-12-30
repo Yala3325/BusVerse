@@ -34,7 +34,11 @@ import {
 import { projectVehiclesTo3D } from '@/utils/geo3d';
 import { getCategoryLabel, t, type TranslationKey } from '@/utils/i18n';
 import { computeTripProgress, computeRouteArcLengths, matchPointToRoute, splitRouteAtDistance } from '@/utils/roadMatch';
-import { filterVehicles, isAvailableVehicle } from '@/utils/vehicleFilters';
+import {
+  filterVehicles,
+  filterVehiclesWithinRange,
+  isAvailableVehicle,
+} from '@/utils/vehicleFilters';
 import {
   animateVehicle,
   getVehicleHeading,
@@ -120,6 +124,22 @@ describe('Sanchari Yatra core frontend utilities', () => {
         freshness: 'all',
       }),
     ).toHaveLength(0);
+
+    // Near 30 km filtering excludes buses further than 30 km unless explicitly selected
+    const farBus: VehicleObservation = {
+      ...SAMPLE_VEHICLES[0],
+      vehicleId: 'v-far',
+      latitude: 16.5062,
+      longitude: 80.648,
+    };
+    const withinRange = filterVehiclesWithinRange(
+      [SAMPLE_VEHICLES[0], SAMPLE_VEHICLES[1], farBus],
+      84.63491,
+      19.0493,
+      30_000,
+    );
+    expect(withinRange).toHaveLength(1);
+    expect(withinRange[0].vehicleId).toBe('v1');
   });
 
   it('projects only vehicles with genuine GPS coordinates into 3D space', () => {

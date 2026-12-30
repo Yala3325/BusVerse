@@ -13,7 +13,13 @@ import type {
   ViewMode,
 } from '@/types/transit';
 import { getCategoryLabel, t } from '@/utils/i18n';
-import type { FreshnessFilter } from '@/utils/vehicleFilters';
+import { AP_CENTER } from '@/utils/mapConfig';
+import {
+  filterVehiclesWithinRange,
+  NEAR_BUS_RANGE_KM,
+  NEAR_BUS_RANGE_METERS,
+  type FreshnessFilter,
+} from '@/utils/vehicleFilters';
 import { MapControls } from './MapControls';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { MobileFilterStrip } from './MobileFilterStrip';
@@ -55,6 +61,7 @@ interface LiveRadarPageProps {
   isFollowing: boolean;
   isSaved: boolean;
   usingCachedSnapshot?: boolean;
+  rangeCenter?: { longitude: number; latitude: number } | null;
   feedErrorMessage: string | null;
   statusMessage: string | null;
   mapRef: RefObject<RadarViewportHandle>;
@@ -103,6 +110,7 @@ export function LiveRadarPage({
   isFollowing,
   isSaved,
   usingCachedSnapshot = false,
+  rangeCenter = null,
   feedErrorMessage,
   statusMessage,
   mapRef,
@@ -131,12 +139,30 @@ export function LiveRadarPage({
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_BUSES);
   const [sheetExpanded, setSheetExpanded] = useState(false);
+  const [viewportCenter, setViewportCenter] = useState<{ longitude: number; latitude: number } | null>(
+    null,
+  );
   const [motionFlags, setMotionFlags] = useState<{
     isInterpolated: boolean;
     isRoadMatched: boolean;
   }>({ isInterpolated: false, isRoadMatched: false });
 
+  const activeAnchor = viewportCenter ?? rangeCenter ?? {
+    longitude: AP_CENTER[0],
+    latitude: AP_CENTER[1],
+  };
+
+  // Show only near-30 km real available buses in the sidebar unless searching by query.
   const orderedBuses = useMemo(() => {
+    const baseList = searchQuery.trim()
+      ? filteredVehicles
+      : filterVehiclesWithinRange(
+          filteredVehicles,
+          activeAnchor.longitude,
+          activeAnchor.latitude,
+          NEAR_BUS_RANGE_METERS,
+          selectedBus?.vehicleId ?? null,
+        );
     const score = (b: VehicleObservation): number => {
       let s = b.freshness === 'fresh' ? 10 : b.freshness === 'stale' ? 4 : 0;
       if (b.serviceNumber) s += 3;
@@ -144,8 +170,8 @@ export function LiveRadarPage({
       if (selectedBus && b.vehicleId === selectedBus.vehicleId) s += 50;
       return s;
     };
-    return [...filteredVehicles].sort((a, b) => score(b) - score(a));
-  }, [filteredVehicles, selectedBus]);
+    return [...baseList].sort((a, b) => score(b) - score(a));
+  }, [filteredVehicles, searchQuery, activeAnchor.longitude, activeAnchor.latitude, selectedBus]);
 
   const displayedBuses = useMemo(
     () => orderedBuses.slice(0, visibleLimit),
@@ -176,7 +202,7 @@ export function LiveRadarPage({
         <div className="flex items-center justify-between border-b border-bv-border px-3 py-2.5">
           {!panelCollapsed && (
             <span className="text-xs font-bold uppercase tracking-wider text-bv-text">
-              {t(language, 'navRadar')} ({filteredVehicles.length.toLocaleString()})
+              {t(language, 'navRadar')} ({orderedBuses.length.toLocaleString()} · {NEAR_BUS_RANGE_KM} km)
             </span>
           )}
           <button
@@ -378,6 +404,7 @@ export function LiveRadarPage({
             selectedVehicleId={selectedBus?.vehicleId ?? null}
             routeOverlay={routeOverlay}
             routeFitToken={routeFitToken}
+            rangeCenter={rangeCenter}
             isFollowing={isFollowing}
             usingCachedSnapshot={usingCachedSnapshot}
             feedErrorMessage={feedErrorMessage}
@@ -389,6 +416,7 @@ export function LiveRadarPage({
             onRetryFeed={onRetryFeed}
             onOpenAttribution={onOpenAttribution}
             onMotionFlagsChange={setMotionFlags}
+            onViewportCenterChange={setViewportCenter}
           />
         </Suspense>
 
