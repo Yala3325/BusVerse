@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
-  fetchJourneyOptions,
+  fetchJourneySearch,
   fetchNearbyBuses,
   fetchNearbyStops,
   searchStops,
@@ -255,14 +255,14 @@ export function NearbyAndPlannerPanel({
         }
       }
 
-      const options = await fetchJourneyOptions(
+      const res = await fetchJourneySearch(
         fromStopObj?.stopId ?? cleanFrom,
         toStopObj?.stopId ?? cleanTo,
         fromStopObj?.stopName ?? cleanFrom,
         toStopObj?.stopName ?? cleanTo,
         journeyDate,
       );
-      setJourneys(options);
+      setJourneys([...res.directOptions, ...res.transferOptions]);
     } catch (err) {
       setPlannerError(err instanceof Error ? err.message : 'Failed to plan journey.');
     } finally {

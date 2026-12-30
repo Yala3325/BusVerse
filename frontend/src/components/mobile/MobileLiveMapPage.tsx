@@ -702,7 +702,7 @@ export function MobileLiveMapPage({
             <div className="flex-1 overflow-y-auto px-4 pb-3 space-y-2">
               <div className="flex items-center justify-between">
                 <p className="font-serif text-xs font-bold text-[#41091B]">
-                  {t(language, 'tabLiveBuses')} ({filteredVehicles.length.toLocaleString()})
+                  {t(language, 'tabLiveBuses')} ({nearFilteredVehicles.length.toLocaleString()} · 30 km)
                 </p>
                 <p className="text-[11px] text-[#65564F]">
                   {language === 'te' ? 'మ్యాప్‌పై బస్సు నొక్కండి' : 'Tap any bus on the road'}

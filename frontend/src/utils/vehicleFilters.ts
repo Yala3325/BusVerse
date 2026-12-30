@@ -13,10 +13,20 @@ export interface VehicleFilterCriteria {
 }
 
 /**
- * Returns true only for buses that have valid coordinates and are not marked unavailable.
+ * Returns true only for buses that have valid coordinates and are active passenger services
+ * (not parked in depot, off-trip, canceled, or unavailable).
  */
 export function isAvailableVehicle(bus: VehicleObservation): boolean {
-  return bus.freshness !== 'unavailable' && bus.latitude !== null && bus.longitude !== null;
+  if (bus.freshness === 'unavailable' || bus.latitude === null || bus.longitude === null) {
+    return false;
+  }
+  if (bus.isPassengerService === false || bus.scheduleRelationship === 'CANCELED') {
+    return false;
+  }
+  if (bus.vehicleStatus === 'in_depot' || bus.vehicleStatus === 'no_trip') {
+    return false;
+  }
+  return true;
 }
 
 /**

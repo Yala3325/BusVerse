@@ -81,6 +81,10 @@ export interface CompactVehicleRecord {
   registrationNumber?: string;
   tripId?: string;
   routeId?: string;
+  startDate?: string;
+  scheduleRelationship?: string;
+  occupancyStatus?: string;
+  isPassengerService?: boolean;
   serviceNumber?: string;
   busCategory: BusCategory;
   rawServiceType?: string;
@@ -140,14 +144,22 @@ interface TripUpdateSummary {
   stopId?: string;
   delay?: number;
   etaEpoch?: number;
+  scheduleRelationship?: string;
+  startDate?: string;
+  skippedStopIds?: string[];
+  skippedStopSequences?: number[];
 }
 
 export interface NormalizedTripUpdate {
   tripId?: string;
+  startDate?: string;
+  scheduleRelationship?: string;
   vehicleId?: string;
   upcomingStopId?: string;
   delaySeconds?: number;
   etaAt?: string;
+  skippedStopIds?: string[];
+  skippedStopSequences?: number[];
 }
 
 class UpstreamHttpError extends Error {
@@ -375,25 +387,69 @@ export function indexTripUpdates(raw: unknown): Map<string, TripUpdateSummary> {
     if (!entity || typeof entity !== 'object') continue;
     const tu = (entity as { tripUpdate?: unknown }).tripUpdate;
     if (!tu || typeof tu !== 'object') continue;
-    const stopUpdates = (tu as { stopTimeUpdate?: unknown }).stopTimeUpdate;
-    if (!Array.isArray(stopUpdates) || stopUpdates.length === 0) continue;
-    const first = stopUpdates[0];
-    if (!first || typeof first !== 'object') continue;
-
-    const firstRec = first as Record<string, unknown>;
-    const arrival =
-      firstRec.arrival && typeof firstRec.arrival === 'object'
-        ? (firstRec.arrival as Record<string, unknown>)
-        : {};
-    const summary: TripUpdateSummary = {
-      stopId: firstRec.stopId != null ? String(firstRec.stopId) : undefined,
-      delay: typeof arrival.delay === 'number' && Number.isFinite(arrival.delay) ? Math.round(arrival.delay) : undefined,
-      etaEpoch: parseEpochSeconds(arrival.time) ?? undefined,
-    };
 
     const trip = (tu as { trip?: Record<string, unknown> }).trip;
     const veh = (tu as { vehicle?: Record<string, unknown> }).vehicle;
-    if (typeof trip?.tripId === 'string' && trip.tripId) map.set(`trip:${trip.tripId}`, summary);
+    const scheduleRelationship =
+      typeof trip?.scheduleRelationship === 'string' && trip.scheduleRelationship
+        ? trip.scheduleRelationship.toUpperCase()
+        : 'SCHEDULED';
+    const startDate =
+      typeof trip?.startDate === 'string' && trip.startDate ? trip.startDate : undefined;
+
+    const stopUpdatesRaw = (tu as { stopTimeUpdate?: unknown }).stopTimeUpdate;
+    const stopUpdates = Array.isArray(stopUpdatesRaw) ? stopUpdatesRaw : [];
+    if (scheduleRelationship !== 'CANCELED' && stopUpdates.length === 0) continue;
+
+    const skippedStopIds: string[] = [];
+    const skippedStopSequences: number[] = [];
+    let firstStop: Record<string, unknown> | null = null;
+
+    for (const su of stopUpdates) {
+      if (!su || typeof su !== 'object') continue;
+      const suRec = su as Record<string, unknown>;
+      const suRel =
+        typeof suRec.scheduleRelationship === 'string'
+          ? suRec.scheduleRelationship.toUpperCase()
+          : 'SCHEDULED';
+      if (suRel === 'SKIPPED') {
+        if (suRec.stopId != null) skippedStopIds.push(String(suRec.stopId));
+        if (typeof suRec.stopSequence === 'number') skippedStopSequences.push(suRec.stopSequence);
+        continue;
+      }
+      if (!firstStop) firstStop = suRec;
+    }
+
+    const arrival =
+      firstStop?.arrival && typeof firstStop.arrival === 'object'
+        ? (firstStop.arrival as Record<string, unknown>)
+        : {};
+    const departure =
+      firstStop?.departure && typeof firstStop.departure === 'object'
+        ? (firstStop.departure as Record<string, unknown>)
+        : {};
+    const delayVal =
+      typeof arrival.delay === 'number' && Number.isFinite(arrival.delay)
+        ? Math.round(arrival.delay)
+        : typeof departure.delay === 'number' && Number.isFinite(departure.delay)
+          ? Math.round(departure.delay)
+          : undefined;
+    const etaEpoch = (parseEpochSeconds(arrival.time) ?? parseEpochSeconds(departure.time)) ?? undefined;
+
+    const summary: TripUpdateSummary = {
+      stopId: firstStop?.stopId != null ? String(firstStop.stopId) : undefined,
+      delay: delayVal,
+      etaEpoch,
+      scheduleRelationship,
+      startDate,
+      skippedStopIds,
+      skippedStopSequences,
+    };
+
+    if (typeof trip?.tripId === 'string' && trip.tripId) {
+      if (startDate) map.set(`tripdate:${trip.tripId}:${startDate}`, summary);
+      map.set(`trip:${trip.tripId}`, summary);
+    }
     if (typeof veh?.id === 'string' && veh.id) map.set(`veh:${veh.id}`, summary);
   }
   return map;
@@ -419,19 +475,27 @@ export function normalizeTripUpdatesList(raw: unknown, limit = 500): NormalizedT
     const trip = tu.trip && typeof tu.trip === 'object' ? (tu.trip as Record<string, unknown>) : undefined;
     const veh = tu.vehicle && typeof tu.vehicle === 'object' ? (tu.vehicle as Record<string, unknown>) : undefined;
     const tripId = typeof trip?.tripId === 'string' && trip.tripId ? trip.tripId : undefined;
+    const startDate = typeof trip?.startDate === 'string' && trip.startDate ? trip.startDate : undefined;
     const vehicleId = typeof veh?.id === 'string' && veh.id ? veh.id : undefined;
-    const key = `${tripId ?? ''}:${vehicleId ?? ''}`;
+    const key = `${tripId ?? ''}:${startDate ?? ''}:${vehicleId ?? ''}`;
     if (seen.has(key)) continue;
-    const match = (tripId ? indexed.get(`trip:${tripId}`) : undefined) ?? (vehicleId ? indexed.get(`veh:${vehicleId}`) : undefined);
+    const match =
+      (tripId && startDate ? indexed.get(`tripdate:${tripId}:${startDate}`) : undefined) ??
+      (tripId ? indexed.get(`trip:${tripId}`) : undefined) ??
+      (vehicleId ? indexed.get(`veh:${vehicleId}`) : undefined);
     if (!match) continue;
     seen.add(key);
 
     out.push({
       tripId,
+      startDate,
+      scheduleRelationship: match.scheduleRelationship,
       vehicleId,
       upcomingStopId: match.stopId,
       delaySeconds: match.delay,
       etaAt: match.etaEpoch ? epochToIso(match.etaEpoch) : undefined,
+      skippedStopIds: match.skippedStopIds?.length ? match.skippedStopIds : undefined,
+      skippedStopSequences: match.skippedStopSequences?.length ? match.skippedStopSequences : undefined,
     });
     if (out.length >= limit) break;
   }
@@ -508,13 +572,30 @@ export function normalizePrimaryVehicles(
     const tripMeta = vw.trip && typeof vw.trip === 'object' ? (vw.trip as Record<string, unknown>) : {};
     const tripId = typeof tripMeta.tripId === 'string' && tripMeta.tripId ? tripMeta.tripId : undefined;
     const routeId = typeof tripMeta.routeId === 'string' && tripMeta.routeId ? tripMeta.routeId : undefined;
+    const startDate =
+      typeof tripMeta.startDate === 'string' && tripMeta.startDate ? tripMeta.startDate : undefined;
+    const tripSchedRel =
+      typeof tripMeta.scheduleRelationship === 'string' && tripMeta.scheduleRelationship
+        ? tripMeta.scheduleRelationship.toUpperCase()
+        : undefined;
+    const occupancyStatus =
+      typeof vw.occupancyStatus === 'string' && vw.occupancyStatus ? vw.occupancyStatus : undefined;
 
     const infoRow = infoMap[vehicleId];
     const serviceRaw = infoRow?.route ?? infoRow?.service_number ?? infoRow?.route_number;
     const serviceNumber = typeof serviceRaw === 'string' && serviceRaw.trim() ? serviceRaw.trim() : undefined;
 
     const tuMatch =
-      (tripId ? tripIndex.get(`trip:${tripId}`) : undefined) ?? tripIndex.get(`veh:${vehicleId}`);
+      (tripId && startDate ? tripIndex.get(`tripdate:${tripId}:${startDate}`) : undefined) ??
+      (tripId ? tripIndex.get(`trip:${tripId}`) : undefined) ??
+      tripIndex.get(`veh:${vehicleId}`);
+    const effSchedRel = tuMatch?.scheduleRelationship ?? tripSchedRel;
+    const infoStatus = typeof infoRow?.status === 'string' ? infoRow.status.trim() : undefined;
+    const isPassengerService =
+      infoStatus !== 'in_depot' &&
+      infoStatus !== 'no_trip' &&
+      effSchedRel !== 'CANCELED' &&
+      !(tripId === undefined && infoRow?.trip === 'none');
     let etaIso = tuMatch?.etaEpoch ? epochToIso(tuMatch.etaEpoch) : undefined;
     if (!etaIso && infoRow?.next_stop_at) {
       const parsedEta = parseEpochSeconds(infoRow.next_stop_at);
@@ -554,6 +635,10 @@ export function normalizePrimaryVehicles(
     if (registration) record.registrationNumber = registration;
     if (tripId) record.tripId = tripId;
     if (routeId) record.routeId = routeId;
+    if (startDate) record.startDate = startDate;
+    if (effSchedRel) record.scheduleRelationship = effSchedRel;
+    if (occupancyStatus) record.occupancyStatus = occupancyStatus;
+    if (!isPassengerService) record.isPassengerService = false;
     if (serviceNumber) record.serviceNumber = serviceNumber;
     if (verifiedAc !== undefined) record.ac = verifiedAc;
     if (typeof infoRow?.seats_free === 'number' && Number.isInteger(infoRow.seats_free)) {

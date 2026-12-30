@@ -4,6 +4,7 @@ import {
   ArrowUpDown,
   Bookmark,
   Bus,
+  ExternalLink,
   Navigation,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -11,12 +12,14 @@ import { type RefObject, Suspense, lazy, useEffect, useMemo, useRef, useState } 
 import { BusPhoto } from '@/components/BusPhoto';
 import type { RadarViewportHandle } from '@/components/RadarViewport';
 import { EmptyState, ErrorBanner, LoadingSkeleton } from '@/components/StateViews';
-import { fetchJourneyOptions, searchStops } from '@/services/journeyApi';
+import { fetchJourneySearch, searchStops } from '@/services/journeyApi';
 import { fetchRouteDetail, fetchTripDetail } from '@/services/routesApi';
 import type {
+  AvailabilityStatus,
   BusCategory,
   JourneyLeg,
   JourneyOption,
+  JourneySearchCounts,
   Language,
   RouteDetail,
   SavedItem,
@@ -154,6 +157,48 @@ function formatResultsCategoryName(category: BusCategory, language: Language): s
   return getBusCategory(category, language);
 }
 
+function getAvailabilityBadgeMeta(
+  status: AvailabilityStatus | undefined,
+  delaySeconds: number | null | undefined,
+  language: Language,
+): { label: string; cls: string } {
+  const effective: AvailabilityStatus = status ?? 'SCHEDULED_UNCONFIRMED';
+  if (effective === 'LIVE_APPROACHING') {
+    const delayed = typeof delaySeconds === 'number' && delaySeconds >= 300;
+    return {
+      label: delayed
+        ? `${t(language, 'statusLiveApproaching')} (+${Math.round(delaySeconds / 60)}m)`
+        : t(language, 'statusLiveApproaching'),
+      cls: 'bg-green-100 text-[#15803D] border border-green-300',
+    };
+  }
+  if (effective === 'DELAYED') {
+    return {
+      label:
+        typeof delaySeconds === 'number' && delaySeconds >= 60
+          ? `${t(language, 'statusDelayed')} (+${Math.round(delaySeconds / 60)}m)`
+          : t(language, 'statusDelayed'),
+      cls: 'bg-orange-100 text-[#B83208] border border-orange-300',
+    };
+  }
+  if (effective === 'SCHEDULED') {
+    return {
+      label: t(language, 'statusScheduled'),
+      cls: 'bg-blue-50 text-[#0645E8] border border-blue-200',
+    };
+  }
+  if (effective === 'CANCELLED') {
+    return {
+      label: t(language, 'statusCancelled'),
+      cls: 'bg-red-100 text-[#DC2626] border border-red-300',
+    };
+  }
+  return {
+    label: t(language, 'statusScheduledUnconfirmed'),
+    cls: 'bg-amber-50 text-amber-900 border border-amber-300',
+  };
+}
+
 /**
  * Sanchari Yatra Screen 2 — Warm Cream & Terracotta Bus Search Results (/results):
  * Maroon serif route heading + actual count + scrollable filter chips with counts +
@@ -182,6 +227,9 @@ export function MobileSearchResultsPage({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [options, setOptions] = useState<JourneyOption[]>([]);
+  const [transferOptions, setTransferOptions] = useState<JourneyOption[]>([]);
+  const [counts, setCounts] = useState<JourneySearchCounts | null>(null);
+  const [calendarReliability, setCalendarReliability] = useState<string>('single_daily_unconfirmed');
 
   const [filterKey, setFilterKey] = useState<CategoryFilterKey>(() => {
     try {
@@ -218,9 +266,15 @@ export function MobileSearchResultsPage({
   }, [stateStorageKey, filterKey, sortKey]);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     setLoading(true);
     setErrorMsg(null);
+    setOptions([]);
+    setTransferOptions([]);
+    setCounts(null);
+    setRouteOverlay(null);
+    setSelectedRouteDistanceKm(null);
     setShowAllResults(false);
 
     const resolveAndFetch = async () => {
@@ -235,14 +289,16 @@ export function MobileSearchResultsPage({
           searchStops(toName || toStopId).catch(() => []),
         ]);
 
-        if (active && fromMatches.length > 0) {
+        if (!active || controller.signal.aborted) return;
+
+        if (fromMatches.length > 0) {
           setOriginCoord(fromMatches[0]);
           if (!resolvedFromId || resolvedFromId === resolvedFromName) {
             resolvedFromId = fromMatches[0].stopId;
           }
           resolvedFromName = fromMatches[0].stopName;
         }
-        if (active && toMatches.length > 0) {
+        if (toMatches.length > 0) {
           setDestCoord(toMatches[0]);
           if (!resolvedToId || resolvedToId === resolvedToName) {
             resolvedToId = toMatches[0].stopId;
@@ -250,31 +306,40 @@ export function MobileSearchResultsPage({
           resolvedToName = toMatches[0].stopName;
         }
 
-        const list = await fetchJourneyOptions(
+        const res = await fetchJourneySearch(
           resolvedFromId,
           resolvedToId,
           resolvedFromName,
           resolvedToName,
           journeyDate,
+          controller.signal,
         );
-        if (!active) return;
-        setOptions(list);
+        if (!active || controller.signal.aborted) return;
+
+        setOptions(res.directOptions);
+        setTransferOptions(res.transferOptions);
+        setCounts(res.counts);
+        setCalendarReliability(res.calendarReliability || 'single_daily_unconfirmed');
         setSelectedCardIdx(0);
 
-        const firstLeg = list[0]?.legs.find((l) => l.mode !== 'walk') ?? list[0]?.legs[0];
+        const firstLeg =
+          res.directOptions[0]?.legs.find((l) => l.mode !== 'walk') ??
+          res.transferOptions[0]?.legs.find((l) => l.mode !== 'walk') ??
+          res.directOptions[0]?.legs[0];
         if (firstLeg && firstLeg.tripId !== 'walk') {
-          void loadRouteForLeg(firstLeg, active);
+          void loadRouteForLeg(firstLeg, () => active && !controller.signal.aborted);
         }
       } catch (err) {
+        if (controller.signal.aborted) return;
         if (active) {
           setErrorMsg(err instanceof Error ? err.message : 'Unable to load matching buses.');
         }
       } finally {
-        if (active) setLoading(false);
+        if (active && !controller.signal.aborted) setLoading(false);
       }
     };
 
-    const loadRouteForLeg = async (leg: JourneyLeg, isStillActive: boolean) => {
+    const loadRouteForLeg = async (leg: JourneyLeg, canApply: () => boolean) => {
       try {
         const detail =
           leg.tripId && leg.tripId !== 'walk'
@@ -285,7 +350,7 @@ export function MobileSearchResultsPage({
               ? await fetchRouteDetail(leg.routeId)
               : null;
 
-        if (!isStillActive || !detail) return;
+        if (!canApply() || !detail) return;
         setRouteOverlay(detail);
         setRouteFitToken((n) => n + 1);
 
@@ -302,6 +367,7 @@ export function MobileSearchResultsPage({
     void resolveAndFetch();
     return () => {
       active = false;
+      controller.abort();
     };
   }, [fromStopId, toStopId, fromName, toName, journeyDate]);
 
@@ -516,7 +582,25 @@ export function MobileSearchResultsPage({
               {formatDateHeading(journeyDate, language)} ·{' '}
               {loading
                 ? t(language, 'loadingText')
-                : `${filteredAndSortedOptions.length} ${language === 'te' ? 'బస్సులు దొరికాయి' : 'buses found'}`}
+                : counts
+                  ? [
+                      counts.liveApproachingCount > 0
+                        ? `${counts.liveApproachingCount} ${language === 'te' ? 'లైవ్' : 'live approaching'}`
+                        : null,
+                      counts.upcomingScheduledCount > 0
+                        ? `${counts.upcomingScheduledCount} ${language === 'te' ? 'షెడ్యూల్డ్' : 'scheduled'}`
+                        : null,
+                      counts.unconfirmedTimetableCount > 0
+                        ? `${counts.unconfirmedTimetableCount} ${language === 'te' ? 'నిర్ధారణ లేనివి' : 'unconfirmed'}`
+                        : null,
+                      counts.directTotalCount === 0 && counts.connectingCount > 0
+                        ? `${counts.connectingCount} ${language === 'te' ? 'కనెక్టింగ్' : 'connecting'}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') ||
+                    (language === 'te' ? 'నేరుగా బస్సులు లేవు' : '0 direct buses')
+                  : `${filteredAndSortedOptions.length} ${language === 'te' ? 'బస్సులు' : 'direct buses'}`}
             </p>
           </div>
 
@@ -587,7 +671,7 @@ export function MobileSearchResultsPage({
 
         {loading ? (
           <LoadingSkeleton label={t(language, 'loadingText')} />
-        ) : filteredAndSortedOptions.length === 0 ? (
+        ) : filteredAndSortedOptions.length === 0 && transferOptions.length === 0 ? (
           <EmptyState
             title={t(language, 'noResultsTitle')}
             body={
@@ -600,6 +684,14 @@ export function MobileSearchResultsPage({
           />
         ) : (
           <>
+            {calendarReliability === 'single_daily_unconfirmed' &&
+              counts &&
+              counts.unconfirmedTimetableCount > 0 && (
+                <div className="rounded-[12px] border border-amber-300 bg-amber-50/90 px-3 py-2 text-[12px] text-amber-900">
+                  {t(language, 'unconfirmedCalendarNotice')}
+                </div>
+              )}
+
             {/* Compact Responsive Horizontal Result Cards */}
             <ul className="space-y-4">
               {initialOptions.map((opt, idx) => {
@@ -614,13 +706,18 @@ export function MobileSearchResultsPage({
                 const category = resolveOptionCategory(mainLeg, matchedVehicle, routeCategoryMap);
                 const categoryName = formatResultsCategoryName(category, language);
                 const badgeCls = getResultsCategoryBadgeCls(category);
+                const statusBadge = getAvailabilityBadgeMeta(
+                  opt.availabilityStatus ?? mainLeg.availabilityStatus,
+                  mainLeg.delaySeconds,
+                  language,
+                );
                 const amenities = getBusAmenities(
                   category,
                   matchedVehicle?.ac,
-                  matchedVehicle?.seatsTotal,
+                  mainLeg.seatsTotal ?? matchedVehicle?.seatsTotal,
                   language,
                 );
-                const isLiveFresh = Boolean(matchedVehicle && matchedVehicle.freshness === 'fresh');
+                const seatsLeft = mainLeg.seatsFree ?? matchedVehicle?.seatsFree ?? null;
                 const serviceNo =
                   mainLeg.serviceNumber ||
                   mainLeg.shortName ||
@@ -690,12 +787,11 @@ export function MobileSearchResultsPage({
                             >
                               {categoryName}
                             </span>
-                            {isLiveFresh && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-bold text-[#15803D]">
-                                <span className="h-1.5 w-1.5 rounded-full bg-[#15803D]" />
-                                Live
-                              </span>
-                            )}
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${statusBadge.cls}`}
+                            >
+                              {statusBadge.label}
+                            </span>
                           </div>
 
                           <button
@@ -741,6 +837,7 @@ export function MobileSearchResultsPage({
                           {durationText ? ` · ${durationText}` : ''}
                           {distanceText ? ` · ${distanceText}` : ''}
                           {amenities.acLabel ? ` · ${amenities.acLabel}` : ''}
+                          {seatsLeft !== null ? ` · ~${seatsLeft} free` : ''}
                         </p>
 
                         {opt.kind === 'transfer' && (
@@ -786,6 +883,58 @@ export function MobileSearchResultsPage({
                   : `View all ${filteredAndSortedOptions.length} buses (+${remainingCount} more)`}
               </button>
             )}
+
+            {/* Separate Bounded Connecting Services (Never Inflates Direct Bus Count) */}
+            {transferOptions.length > 0 && (
+              <section aria-label={t(language, 'connectingServicesHeading')} className="space-y-2.5 pt-1">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#B83208]">
+                  {t(language, 'connectingServicesHeading')} ({transferOptions.length})
+                </h2>
+                <ul className="space-y-2.5">
+                  {transferOptions.map((tOpt, tIdx) => {
+                    const leg1 = tOpt.legs.find((l) => l.mode !== 'walk') ?? tOpt.legs[0];
+                    const lastLeg = tOpt.legs[tOpt.legs.length - 1] ?? leg1;
+                    if (!leg1 || !lastLeg) return null;
+                    return (
+                      <li
+                        key={`tr-${leg1.tripId}-${lastLeg.tripId}-${tIdx}`}
+                        className="rounded-[14px] border border-[#E9DAC8] bg-[#FFFAF3] p-3 text-xs space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#41091B]">
+                            {formatClock(leg1.departureTime)} → {formatClock(lastLeg.arrivalTime)}
+                          </span>
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                            {t(language, 'oneTransfer')} · {tOpt.totalDurationMinutes ?? '--'}{' '}
+                            {t(language, 'minutesShort')}
+                          </span>
+                        </div>
+                        <p className="text-[#360B19] font-medium">
+                          {tOpt.legs
+                            .filter((l) => l.mode !== 'walk')
+                            .map((l) => `${l.serviceNumber || l.shortName} (${l.fromStopName} → ${l.toStopName})`)
+                            .join(' + ')}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+
+            {/* Official APSRTC Reservation Verification Link */}
+            <div className="flex items-center justify-between gap-2 rounded-[12px] border border-[#E9DAC8] bg-[#FFFAF3] px-3.5 py-2.5 text-xs">
+              <span className="text-[#65564F]">{t(language, 'officialBookingCta')}</span>
+              <a
+                href="https://www.apsrtconline.in/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 font-bold text-[#B83208] hover:underline"
+              >
+                <span>apsrtconline.in</span>
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            </div>
 
             {/* Complete Stop Timeline & Warm Route Map Preview */}
             <section

@@ -11,6 +11,7 @@ class GtfsAvailabilityResponse(BaseModel):
     stopCount: int
     tripCount: int
     feedVersion: str | None = None
+    calendarReliability: str | None = None
     message: str | None = None
 
 

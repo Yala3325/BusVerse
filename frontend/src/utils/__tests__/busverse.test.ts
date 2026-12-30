@@ -39,6 +39,7 @@ import {
   filterVehiclesWithinRange,
   isAvailableVehicle,
 } from '@/utils/vehicleFilters';
+import { fetchJourneySearch } from '@/services/journeyApi';
 import {
   animateVehicle,
   getVehicleHeading,
@@ -125,6 +126,22 @@ describe('Sanchari Yatra core frontend utilities', () => {
       }),
     ).toHaveLength(0);
 
+    // Depot or canceled vehicles must never count as available passenger buses
+    const depotBus: VehicleObservation = {
+      ...SAMPLE_VEHICLES[0],
+      vehicleId: 'v-depot',
+      vehicleStatus: 'in_depot',
+      isPassengerService: false,
+    };
+    const canceledBus: VehicleObservation = {
+      ...SAMPLE_VEHICLES[0],
+      vehicleId: 'v-canceled',
+      scheduleRelationship: 'CANCELED',
+      isPassengerService: false,
+    };
+    expect(isAvailableVehicle(depotBus)).toBe(false);
+    expect(isAvailableVehicle(canceledBus)).toBe(false);
+
     // Near 30 km filtering excludes buses further than 30 km unless explicitly selected
     const farBus: VehicleObservation = {
       ...SAMPLE_VEHICLES[0],
@@ -133,13 +150,87 @@ describe('Sanchari Yatra core frontend utilities', () => {
       longitude: 80.648,
     };
     const withinRange = filterVehiclesWithinRange(
-      [SAMPLE_VEHICLES[0], SAMPLE_VEHICLES[1], farBus],
+      [SAMPLE_VEHICLES[0], SAMPLE_VEHICLES[1], depotBus, canceledBus, farBus],
       84.63491,
       19.0493,
       30_000,
     );
     expect(withinRange).toHaveLength(1);
     expect(withinRange[0].vehicleId).toBe('v1');
+  });
+
+  it('rejects CANCELED / SKIPPED / depot buses in serverless normalizer and handles aborted journey searches', async () => {
+    const nowSec = 1798623322;
+    const env = normalizePrimaryVehicles(
+      {
+        header: { timestamp: String(nowSec) },
+        entity: [
+          {
+            id: '30122026_ACTIVE_1',
+            vehicle: {
+              trip: {
+                tripId: 'ACTIVE_1',
+                startDate: '20261230',
+                scheduleRelationship: 'SCHEDULED',
+                routeId: 'r1',
+              },
+              position: { latitude: 16.5, longitude: 80.6, bearing: 90, speed: 12 },
+              timestamp: String(nowSec - 20),
+              vehicle: { id: '30122026_ACTIVE_1', licensePlate: 'AP39Z0001' },
+            },
+          },
+          {
+            id: '30122026_DEPOT_1',
+            vehicle: {
+              position: { latitude: 16.5, longitude: 80.6, bearing: 0, speed: 0 },
+              timestamp: String(nowSec - 20),
+              vehicle: { id: '30122026_DEPOT_1', licensePlate: 'AP39Z0002' },
+            },
+          },
+        ],
+      },
+      {
+        entity: [
+          {
+            id: 'tu-cancel',
+            tripUpdate: {
+              trip: {
+                tripId: 'ACTIVE_1',
+                startDate: '20261230',
+                scheduleRelationship: 'CANCELED',
+              },
+              vehicle: { id: '30122026_ACTIVE_1' },
+            },
+          },
+        ],
+      },
+      {
+        v: {
+          '30122026_ACTIVE_1': { service: 'EXPRESS', route: '100', trip: 'scheduled' },
+          '30122026_DEPOT_1': { service: 'PALLEVELUGU', status: 'in_depot', trip: 'none' },
+        },
+      },
+      null,
+      nowSec,
+    );
+
+    expect(env.vehicles).toHaveLength(2);
+    expect(env.vehicles[0].scheduleRelationship).toBe('CANCELED');
+    expect(env.vehicles[0].isPassengerService).toBe(false);
+    expect(env.vehicles[1].isPassengerService).toBe(false);
+
+    const abortedController = new AbortController();
+    abortedController.abort();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new DOMException('Aborted', 'AbortError');
+      }),
+    );
+    await expect(
+      fetchJourneySearch('6021', '6361', 'Kadapa', 'Kalyandurgam', '2026-12-30', abortedController.signal),
+    ).rejects.toThrow();
+    vi.unstubAllGlobals();
   });
 
   it('projects only vehicles with genuine GPS coordinates into 3D space', () => {

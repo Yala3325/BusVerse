@@ -82,6 +82,12 @@ class VehicleObservation(BaseModel):
     operator: str | None = None
     vehicleStatus: str | None = None
     depot: str | None
+    startDate: str | None = None
+    scheduleRelationship: str | None = None
+    occupancyStatus: str | None = None
+    seatsFree: int | None = None
+    seatsTotal: int | None = None
+    isPassengerService: bool = True
     latitude: float | None
     longitude: float | None
     bearing: float | None
@@ -109,13 +115,17 @@ class VehiclesResponse(BaseModel):
 
 
 class TripUpdateItem(BaseModel):
-    """Normalized GTFS-RT arrival prediction and delay record."""
+    """Normalized GTFS-RT arrival prediction, cancellation, skip, and delay record."""
 
     tripId: str | None
+    startDate: str | None = None
+    scheduleRelationship: str | None = None
     vehicleId: str | None
     upcomingStopId: str | None
     delaySeconds: int | None
     etaAt: str | None
+    skippedStopIds: list[str] = []
+    skippedStopSequences: list[int] = []
 
 
 class TripUpdatesResponse(BaseModel):

@@ -1,11 +1,23 @@
 import { API_BASE_URL as BASE } from '@/services/apiConfig';
-import type { JourneyOption, NearbyBusItem, NearbyStopDetail, StopSummary } from '@/types/transit';
+import type {
+  JourneyOption,
+  JourneySearchResponse,
+  NearbyBusItem,
+  NearbyStopDetail,
+  StopSummary,
+} from '@/types/transit';
 
 const RECLAIM_TRANSIT_REST = 'https://api.reclaim.city/transit/v1';
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 15000): Promise<unknown> {
+async function fetchJsonWithTimeout(
+  url: string,
+  timeoutMs = 15000,
+  externalSignal?: AbortSignal,
+): Promise<unknown> {
   const controller = new AbortController();
   const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  const onAbort = () => controller.abort();
+  externalSignal?.addEventListener('abort', onAbort);
   try {
     const response = await fetch(url, {
       signal: controller.signal,
@@ -15,6 +27,7 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 15000): Promise<unk
     return (await response.json()) as unknown;
   } finally {
     globalThis.clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onAbort);
   }
 }
 
@@ -82,36 +95,11 @@ export async function fetchNearbyStops(
   )) as NearbyStopDetail[];
 }
 
-export async function fetchJourneyOptions(
-  fromStopId: string,
-  toStopId: string,
-  fromName?: string,
-  toName?: string,
-  journeyDate?: string,
-): Promise<JourneyOption[]> {
-  const params = new URLSearchParams({
-    from_stop: fromStopId,
-    to_stop: toStopId,
-    limit: '12',
-  });
-  if (fromName) params.set('from_name', fromName);
-  if (toName) params.set('to_name', toName);
-  if (journeyDate) params.set('journey_date', journeyDate);
-
-  try {
-    const data = await fetchJsonWithTimeout(`${BASE}/api/v1/journey?${params.toString()}`, 20000);
-    if (Array.isArray(data)) return data as JourneyOption[];
-  } catch {
-    // Render asleep/unavailable: try public Reclaim /transit/v1/plan fallback
-  }
-
-  const fromLabel = fromName || fromStopId;
-  const toLabel = toName || toStopId;
-  const remote = (await fetchJsonWithTimeout(
-    `${RECLAIM_TRANSIT_REST}/plan?system=apsrtc&from=${encodeURIComponent(fromLabel)}&to=${encodeURIComponent(toLabel)}&max=8`,
-    12000,
-  )) as { options?: Array<Record<string, unknown>> };
-
+function buildReclaimFallbackOptions(
+  remote: { options?: Array<Record<string, unknown>> },
+  fromLabel: string,
+  toLabel: string,
+): JourneyOption[] {
   const options = Array.isArray(remote?.options) ? remote.options : [];
   return options.map((opt) => {
     const legsRaw = Array.isArray(opt.legs) ? (opt.legs as Array<Record<string, unknown>>) : [];
@@ -131,6 +119,8 @@ export async function fetchJourneyOptions(
           arrivalTime: null,
           durationMinutes: typeof leg.walk_min === 'number' ? Math.round(leg.walk_min) : null,
           stopCount: 0,
+          availabilityStatus: 'SCHEDULED_UNCONFIRMED' as const,
+          scheduleConfirmed: false,
         };
       }
       return {
@@ -147,6 +137,8 @@ export async function fetchJourneyOptions(
         arrivalTime: typeof leg.arrive_at === 'string' ? leg.arrive_at : null,
         durationMinutes: null,
         stopCount: typeof leg.stops === 'number' ? leg.stops : 0,
+        availabilityStatus: 'SCHEDULED_UNCONFIRMED' as const,
+        scheduleConfirmed: false,
       };
     });
 
@@ -158,8 +150,97 @@ export async function fetchJourneyOptions(
       transferWaitMinutes: typeof opt.wait_min === 'number' ? Math.round(opt.wait_min) : null,
       walkMinutes: typeof opt.walk_min === 'number' ? Math.round(opt.walk_min) : null,
       rideMinutes: typeof opt.ride_min === 'number' ? Math.round(opt.ride_min) : null,
+      availabilityStatus: 'SCHEDULED_UNCONFIRMED' as const,
+      scheduleConfirmed: false,
       legs,
-      scheduleSource: 'official_schedule' as const,
+      scheduleSource: 'reclaim_plan_unconfirmed' as const,
     };
   });
+}
+
+export async function fetchJourneySearch(
+  fromStopId: string,
+  toStopId: string,
+  fromName?: string,
+  toName?: string,
+  journeyDate?: string,
+  signal?: AbortSignal,
+): Promise<JourneySearchResponse> {
+  const params = new URLSearchParams({
+    from_stop: fromStopId,
+    to_stop: toStopId,
+    limit: '20',
+  });
+  if (fromName) params.set('from_name', fromName);
+  if (toName) params.set('to_name', toName);
+  if (journeyDate) params.set('journey_date', journeyDate);
+
+  try {
+    const data = await fetchJsonWithTimeout(`${BASE}/api/v1/journey/search?${params.toString()}`, 20000, signal);
+    if (data && typeof data === 'object' && Array.isArray((data as JourneySearchResponse).directOptions)) {
+      return data as JourneySearchResponse;
+    }
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    // Fallback cleanly to legacy /api/v1/journey or Reclaim /plan
+  }
+
+  const fallbackOptions = await fetchJourneyOptions(fromStopId, toStopId, fromName, toName, journeyDate, signal);
+  const direct = fallbackOptions.filter((o) => o.kind === 'direct');
+  const transfer = fallbackOptions.filter((o) => o.kind === 'transfer');
+  return {
+    journeyDate: journeyDate ?? '',
+    searchTimeIst: '',
+    calendarReliability: 'single_daily_unconfirmed',
+    directOptions: direct,
+    transferOptions: transfer,
+    counts: {
+      liveApproachingCount: direct.filter((o) => o.availabilityStatus === 'LIVE_APPROACHING').length,
+      upcomingScheduledCount: direct.filter(
+        (o) => o.availabilityStatus === 'SCHEDULED' || o.availabilityStatus === 'DELAYED',
+      ).length,
+      unconfirmedTimetableCount: direct.filter(
+        (o) =>
+          o.availabilityStatus === undefined || o.availabilityStatus === 'SCHEDULED_UNCONFIRMED',
+      ).length,
+      connectingCount: transfer.length,
+      directTotalCount: direct.length,
+    },
+  };
+}
+
+export async function fetchJourneyOptions(
+  fromStopId: string,
+  toStopId: string,
+  fromName?: string,
+  toName?: string,
+  journeyDate?: string,
+  signal?: AbortSignal,
+): Promise<JourneyOption[]> {
+  const params = new URLSearchParams({
+    from_stop: fromStopId,
+    to_stop: toStopId,
+    limit: '12',
+  });
+  if (fromName) params.set('from_name', fromName);
+  if (toName) params.set('to_name', toName);
+  if (journeyDate) params.set('journey_date', journeyDate);
+
+  try {
+    const data = await fetchJsonWithTimeout(`${BASE}/api/v1/journey?${params.toString()}`, 20000, signal);
+    if (Array.isArray(data)) return data as JourneyOption[];
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    // Render asleep/unavailable: try public Reclaim /transit/v1/plan fallback
+  }
+
+  const fromLabel = fromName || fromStopId;
+  const toLabel = toName || toStopId;
+  const remote = (await fetchJsonWithTimeout(
+    `${RECLAIM_TRANSIT_REST}/plan?system=apsrtc&from=${encodeURIComponent(fromLabel)}&to=${encodeURIComponent(toLabel)}&max=8`,
+    12000,
+    signal,
+  )) as { options?: Array<Record<string, unknown>> };
+
+  return buildReclaimFallbackOptions(remote, fromLabel, toLabel);
 }

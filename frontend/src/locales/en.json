@@ -201,5 +201,15 @@
   "attributionButton": "Data & map attribution",
   "attributionTitle": "Data Sources & Attribution",
   "closeModal": "Close",
-  "pitch3dHint": "3D map tilt active"
+  "pitch3dHint": "3D map tilt active",
+  "statusLiveApproaching": "Live — Approaching",
+  "statusScheduled": "Scheduled",
+  "statusScheduledUnconfirmed": "Scheduled — operation unconfirmed",
+  "statusDelayed": "Delayed",
+  "statusCancelled": "Cancelled",
+  "statusPassedStop": "Passed boarding stop",
+  "statusCompleted": "Completed",
+  "unconfirmedSectionHeading": "Additional Unconfirmed Timetable Entries",
+  "unconfirmedCalendarNotice": "Community GTFS lists daily timetables without operating-day exceptions. Confirm seat booking via official APSRTC before travel.",
+  "officialBookingCta": "Verify seats & book on official APSRTC"
 }

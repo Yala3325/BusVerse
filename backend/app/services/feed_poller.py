@@ -190,7 +190,7 @@ def classify_freshness(
 
 
 def _index_trip_updates(trip_updates_payload: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
-    """Index trip updates by tripId and vehicleId for O(1) lookup."""
+    """Index trip updates (delays, CANCELED trips, SKIPPED stops, startDate, per-stop ETA) by trip/date/vehicle."""
     indexed: dict[str, dict[str, Any]] = {}
     if not isinstance(trip_updates_payload, dict):
         return indexed
@@ -203,27 +203,81 @@ def _index_trip_updates(trip_updates_payload: dict[str, Any] | None) -> dict[str
         tu = entity.get("tripUpdate") if isinstance(entity, dict) else None
         if not isinstance(tu, dict):
             continue
-        stop_updates = tu.get("stopTimeUpdate")
-        if not isinstance(stop_updates, list) or not stop_updates:
-            continue
-
-        first_stop = stop_updates[0] if isinstance(stop_updates[0], dict) else None
-        if not first_stop:
-            continue
-
-        arrival = first_stop.get("arrival") if isinstance(first_stop.get("arrival"), dict) else {}
-        summary = {
-            "stopId": str(first_stop["stopId"]) if first_stop.get("stopId") is not None else None,
-            "delay": arrival.get("delay") if isinstance(arrival.get("delay"), int) else None,
-            "etaEpoch": _parse_epoch(arrival.get("time")),
-        }
 
         trip = tu.get("trip") if isinstance(tu.get("trip"), dict) else {}
         vehicle = tu.get("vehicle") if isinstance(tu.get("vehicle"), dict) else {}
-        if trip.get("tripId"):
-            indexed[f"trip:{trip['tripId']}"] = summary
-        if vehicle.get("id"):
-            indexed[f"veh:{vehicle['id']}"] = summary
+        schedule_rel = str(trip.get("scheduleRelationship") or "SCHEDULED").upper()
+        start_date = str(trip["startDate"]).strip() if trip.get("startDate") else None
+        trip_id = str(trip["tripId"]).strip() if trip.get("tripId") else None
+        vehicle_id = str(vehicle["id"]).strip() if vehicle.get("id") else None
+
+        stop_updates = tu.get("stopTimeUpdate")
+        valid_updates = (
+            [su for su in stop_updates if isinstance(su, dict)]
+            if isinstance(stop_updates, list)
+            else []
+        )
+        if schedule_rel != "CANCELED" and not valid_updates:
+            continue
+
+        skipped_stops: list[str] = []
+        skipped_sequences: list[int] = []
+        by_stop: dict[str, dict[str, Any]] = {}
+        by_seq: dict[int, dict[str, Any]] = {}
+        first_scheduled: dict[str, Any] | None = None
+
+        for su in valid_updates:
+            su_rel = str(su.get("scheduleRelationship") or "SCHEDULED").upper()
+            sid = str(su["stopId"]).strip() if su.get("stopId") is not None else None
+            seq = su.get("stopSequence") if isinstance(su.get("stopSequence"), int) else None
+            if su_rel == "SKIPPED":
+                if sid:
+                    skipped_stops.append(sid)
+                if seq is not None:
+                    skipped_sequences.append(seq)
+                continue
+
+            arrival = su.get("arrival") if isinstance(su.get("arrival"), dict) else {}
+            departure = su.get("departure") if isinstance(su.get("departure"), dict) else {}
+            delay_val = (
+                arrival.get("delay")
+                if isinstance(arrival.get("delay"), int)
+                else (departure.get("delay") if isinstance(departure.get("delay"), int) else None)
+            )
+            eta_epoch = _parse_epoch(arrival.get("time")) or _parse_epoch(departure.get("time"))
+            entry = {
+                "stopId": sid,
+                "stopSequence": seq,
+                "delay": delay_val,
+                "etaEpoch": eta_epoch,
+                "scheduleRelationship": su_rel,
+            }
+            if first_scheduled is None:
+                first_scheduled = entry
+            if sid and sid not in by_stop:
+                by_stop[sid] = entry
+            if seq is not None and seq not in by_seq:
+                by_seq[seq] = entry
+
+        summary = {
+            "stopId": first_scheduled["stopId"] if first_scheduled else None,
+            "delay": first_scheduled["delay"] if first_scheduled else None,
+            "etaEpoch": first_scheduled["etaEpoch"] if first_scheduled else None,
+            "tripId": trip_id,
+            "startDate": start_date,
+            "scheduleRelationship": schedule_rel,
+            "skippedStops": skipped_stops,
+            "skippedSequences": skipped_sequences,
+            "byStop": by_stop,
+            "bySeq": by_seq,
+        }
+
+        if trip_id and start_date:
+            indexed[f"tripdate:{trip_id}:{start_date}"] = summary
+        if trip_id:
+            indexed[f"trip:{trip_id}"] = summary
+        if vehicle_id:
+            indexed[f"veh:{vehicle_id}"] = summary
     return indexed
 
 
@@ -512,8 +566,16 @@ def normalize_feeds(
         )
 
         trip_meta = veh_wrap.get("trip") if isinstance(veh_wrap.get("trip"), dict) else {}
-        trip_id = str(trip_meta["tripId"]) if trip_meta.get("tripId") else None
-        route_id = str(trip_meta["routeId"]) if trip_meta.get("routeId") else None
+        trip_id = str(trip_meta["tripId"]).strip() if trip_meta.get("tripId") else None
+        route_id = str(trip_meta["routeId"]).strip() if trip_meta.get("routeId") else None
+        start_date = str(trip_meta["startDate"]).strip() if trip_meta.get("startDate") else None
+        trip_sched_rel = (
+            str(trip_meta["scheduleRelationship"]).strip().upper()
+            if trip_meta.get("scheduleRelationship")
+            else None
+        )
+        occupancy_raw = veh_wrap.get("occupancyStatus")
+        occupancy_status = str(occupancy_raw).strip() if occupancy_raw else None
 
         info_row = info_index.get(vehicle_id)
         raw_service_num = (
@@ -541,9 +603,33 @@ def normalize_feeds(
             else None
         )
         depot_val = str(info_row["depot"]).strip() if isinstance(info_row, dict) and info_row.get("depot") else None
+        seats_free_val = (
+            info_row.get("seats_free")
+            if isinstance(info_row, dict) and isinstance(info_row.get("seats_free"), int)
+            else None
+        )
+        seats_total_val = (
+            info_row.get("seats")
+            if isinstance(info_row, dict) and isinstance(info_row.get("seats"), int)
+            else None
+        )
 
-        tu_match = (trip_index.get(f"trip:{trip_id}") if trip_id else None) or trip_index.get(
-            f"veh:{vehicle_id}"
+        tu_match = (
+            (trip_index.get(f"tripdate:{trip_id}:{start_date}") if trip_id and start_date else None)
+            or (trip_index.get(f"trip:{trip_id}") if trip_id else None)
+            or trip_index.get(f"veh:{vehicle_id}")
+        )
+        effective_sched_rel = (
+            (tu_match.get("scheduleRelationship") if tu_match else None) or trip_sched_rel
+        )
+        is_passenger_service = (
+            veh_status_val not in {"in_depot", "no_trip"}
+            and effective_sched_rel != "CANCELED"
+            and not (
+                trip_id is None
+                and isinstance(info_row, dict)
+                and info_row.get("trip") == "none"
+            )
         )
         eta_iso = _epoch_to_iso(tu_match["etaEpoch"]) if tu_match and tu_match["etaEpoch"] else None
         next_stop_name_hint = (
@@ -572,6 +658,12 @@ def normalize_feeds(
                 operator=operator_val,
                 vehicleStatus=veh_status_val,
                 depot=depot_val,
+                startDate=start_date,
+                scheduleRelationship=effective_sched_rel,
+                occupancyStatus=occupancy_status,
+                seatsFree=seats_free_val,
+                seatsTotal=seats_total_val,
+                isPassengerService=is_passenger_service,
                 latitude=float(raw_lat) if valid_coords else None,
                 longitude=float(raw_lon) if valid_coords else None,
                 bearing=bearing_val,
@@ -1310,12 +1402,15 @@ class EphemeralFeedCache:
                     continue
                 trip = tu.get("trip") if isinstance(tu.get("trip"), dict) else {}
                 veh = tu.get("vehicle") if isinstance(tu.get("vehicle"), dict) else {}
-                trip_id = str(trip["tripId"]) if trip.get("tripId") else None
-                veh_id = str(veh["id"]) if veh.get("id") else None
-                match = (indexed.get(f"trip:{trip_id}") if trip_id else None) or (
-                    indexed.get(f"veh:{veh_id}") if veh_id else None
+                trip_id = str(trip["tripId"]).strip() if trip.get("tripId") else None
+                start_date = str(trip["startDate"]).strip() if trip.get("startDate") else None
+                veh_id = str(veh["id"]).strip() if veh.get("id") else None
+                match = (
+                    (indexed.get(f"tripdate:{trip_id}:{start_date}") if trip_id and start_date else None)
+                    or (indexed.get(f"trip:{trip_id}") if trip_id else None)
+                    or (indexed.get(f"veh:{veh_id}") if veh_id else None)
                 )
-                key = f"{trip_id or ''}:{veh_id or ''}"
+                key = f"{trip_id or ''}:{start_date or ''}:{veh_id or ''}"
                 if key in seen_keys or not match:
                     continue
                 seen_keys.add(key)
@@ -1323,16 +1418,25 @@ class EphemeralFeedCache:
                 items.append(
                     TripUpdateItem(
                         tripId=trip_id,
+                        startDate=start_date,
+                        scheduleRelationship=match.get("scheduleRelationship"),
                         vehicleId=veh_id,
                         upcomingStopId=match.get("stopId"),
                         delaySeconds=match.get("delay"),
                         etaAt=_epoch_to_iso(eta_epoch) if eta_epoch else None,
+                        skippedStopIds=list(match.get("skippedStops") or []),
+                        skippedStopSequences=list(match.get("skippedSequences") or []),
                     )
                 )
                 if len(items) >= limit:
                     break
 
         return TripUpdatesResponse(status=snapshot.status, count=len(items), updates=items)
+
+    def get_cached_trip_updates_index(self) -> dict[str, dict[str, Any]]:
+        """Return indexed GTFS-RT trip updates (delays, cancellations, skipped stops) without network calls."""
+        tu_payload = self._fresh_aux(self._last_trip_updates, time.monotonic())
+        return _index_trip_updates(tu_payload) if tu_payload else {}
 
     async def get_health_report(self) -> FeedHealthReport:
         """Return operational health telemetry alongside current feed status."""

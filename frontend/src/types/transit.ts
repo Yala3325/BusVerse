@@ -90,6 +90,10 @@ export interface VehicleObservation {
   operator?: string | null;
   vehicleStatus?: string | null;
   depot: string | null;
+  startDate?: string | null;
+  scheduleRelationship?: string | null;
+  occupancyStatus?: string | null;
+  isPassengerService?: boolean;
   seatsFree?: number | null;
   seatsTotal?: number | null;
   latitude: number | null;
@@ -191,6 +195,17 @@ export interface NearbyStopDetail {
   arrivals: StopArrivalItem[];
 }
 
+export type AvailabilityStatus =
+  | 'LIVE_APPROACHING'
+  | 'SCHEDULED'
+  | 'SCHEDULED_UNCONFIRMED'
+  | 'DELAYED'
+  | 'TRACKING_UNAVAILABLE'
+  | 'PASSED_BOARDING_STOP'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'UNVERIFIED';
+
 export interface JourneyLeg {
   mode?: 'bus' | 'walk';
   routeId: string;
@@ -201,12 +216,22 @@ export interface JourneyLeg {
   fromStopName: string;
   toStopId: string;
   toStopName: string;
+  fromStopSequence?: number | null;
+  toStopSequence?: number | null;
   departureTime: string | null;
   arrivalTime: string | null;
+  delayedDepartureTime?: string | null;
   durationMinutes: number | null;
   stopCount: number;
   serviceNumber?: string | null;
   busCategory?: string | null;
+  serviceDate?: string | null;
+  boardingDate?: string | null;
+  availabilityStatus?: AvailabilityStatus;
+  scheduleConfirmed?: boolean;
+  occupancyStatus?: string | null;
+  seatsFree?: number | null;
+  seatsTotal?: number | null;
   liveVehicleId?: string | null;
   liveRegistration?: string | null;
   liveSpeedKmh?: number | null;
@@ -224,8 +249,28 @@ export interface JourneyOption {
   transferWaitMinutes: number | null;
   walkMinutes?: number | null;
   rideMinutes?: number | null;
+  availabilityStatus?: AvailabilityStatus;
+  scheduleConfirmed?: boolean;
   legs: JourneyLeg[];
   scheduleSource: string;
+}
+
+export interface JourneySearchCounts {
+  liveApproachingCount: number;
+  upcomingScheduledCount: number;
+  unconfirmedTimetableCount: number;
+  connectingCount: number;
+  directTotalCount: number;
+}
+
+export interface JourneySearchResponse {
+  journeyDate: string;
+  searchTimeIst: string;
+  calendarReliability: string;
+  directOptions: JourneyOption[];
+  transferOptions: JourneyOption[];
+  counts: JourneySearchCounts;
+  attribution?: string;
 }
 
 export interface NearbyBusItem {

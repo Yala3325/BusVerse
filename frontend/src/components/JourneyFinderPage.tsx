@@ -4,19 +4,22 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  ExternalLink,
   Map as MapIcon,
   Radio,
   Search,
 } from 'lucide-react';
-import { type RefObject, Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { type RefObject, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { BusPhoto } from '@/components/BusPhoto';
 import { CountrysideHero } from '@/components/CountrysideHero';
-import { fetchJourneyOptions, searchStops } from '@/services/journeyApi';
+import { fetchJourneySearch, searchStops } from '@/services/journeyApi';
 import type {
+  AvailabilityStatus,
   BusCategory,
   DelayPrediction,
   JourneyLeg,
   JourneyOption,
+  JourneySearchCounts,
   Language,
   RouteDetail,
   StopSummary,
@@ -168,7 +171,10 @@ export function JourneyFinderPage({
   const [selectedFrom, setSelectedFrom] = useState<StopSummary | null>(null);
   const [selectedTo, setSelectedTo] = useState<StopSummary | null>(null);
   const [journeys, setJourneys] = useState<JourneyOption[] | null>(null);
+  const [journeyCounts, setJourneyCounts] = useState<JourneySearchCounts | null>(null);
+  const [calendarReliability, setCalendarReliability] = useState<string>('single_daily_unconfirmed');
   const [sortBy, setSortBy] = useState<JourneySortKey>('earliest');
+  const searchAbortRef = useRef<AbortController | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeCardKey, setActiveCardKey] = useState<string | null>(null);
@@ -227,8 +233,14 @@ export function JourneyFinderPage({
     const cleanTo = (overrideTo ?? toQuery).trim();
     if (!cleanFrom || !cleanTo) return;
 
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
     setIsLoading(true);
     setErrorMsg(null);
+    setJourneys([]);
+    setJourneyCounts(null);
     setFromDropdownAllowed(false);
     setToDropdownAllowed(false);
     setFromOptions([]);
@@ -243,6 +255,7 @@ export function JourneyFinderPage({
 
       if (!fromStopObj) {
         const matches = await searchStops(cleanFrom);
+        if (controller.signal.aborted) return;
         if (matches.length > 0) {
           fromStopObj = matches[0];
           setSelectedFrom(matches[0]);
@@ -250,6 +263,7 @@ export function JourneyFinderPage({
       }
       if (!toStopObj) {
         const matches = await searchStops(cleanTo);
+        if (controller.signal.aborted) return;
         if (matches.length > 0) {
           toStopObj = matches[0];
           setSelectedTo(matches[0]);
@@ -273,18 +287,23 @@ export function JourneyFinderPage({
         setEndpointMarkers(null);
       }
 
-      const options = await fetchJourneyOptions(
+      const res = await fetchJourneySearch(
         fromStopObj?.stopId ?? cleanFrom,
         toStopObj?.stopId ?? cleanTo,
         fromStopObj?.stopName ?? cleanFrom,
         toStopObj?.stopName ?? cleanTo,
         journeyDate,
+        controller.signal,
       );
-      setJourneys(options);
+      if (controller.signal.aborted) return;
+      setJourneys([...res.directOptions, ...res.transferOptions]);
+      setJourneyCounts(res.counts);
+      setCalendarReliability(res.calendarReliability || 'single_daily_unconfirmed');
     } catch (err) {
+      if (controller.signal.aborted) return;
       setErrorMsg(err instanceof Error ? err.message : 'Unable to search journeys right now.');
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     }
   };
 
@@ -364,14 +383,14 @@ export function JourneyFinderPage({
 
   return (
     <div className="flex h-full flex-1 flex-col min-h-0 overflow-hidden bg-bv-bg">
-      {/* Horizontal Search Panel */}
+      {/* Horizontal Search Panel — strict min-w-0 grid constraints prevent 1024px overflow */}
       <section
         aria-label={t(language, 'navJourney')}
-        className="z-30 shrink-0 border-b border-bv-border bg-bv-surface px-3 py-3 sm:px-5"
+        className="z-30 w-full shrink-0 overflow-x-hidden border-b border-bv-border bg-bv-surface px-3 py-3 xl:px-5"
       >
-        <div className="mx-auto max-w-7xl">
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_148px_auto] xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_165px_auto] md:items-end">
-            <div>
+        <div className="mx-auto w-full max-w-7xl min-w-0">
+          <div className="grid w-full min-w-0 grid-cols-1 gap-2 md:grid-cols-[minmax(0,1fr)_36px_minmax(0,1fr)_136px_auto] xl:grid-cols-[minmax(0,1fr)_40px_minmax(0,1fr)_160px_auto] md:items-end">
+            <div className="min-w-0">
               <label
                 htmlFor="jf-from-input"
                 className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-bv-muted"
@@ -420,7 +439,7 @@ export function JourneyFinderPage({
               </button>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="jf-to-input"
                 className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-bv-muted"
@@ -446,13 +465,13 @@ export function JourneyFinderPage({
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="jf-date-input"
                 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-bv-muted"
               >
-                <Calendar className="h-3 w-3" aria-hidden="true" />
-                <span>{t(language, 'journeyDateLabel')}</span>
+                <Calendar className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t(language, 'journeyDateLabel')}</span>
               </label>
               <input
                 id="jf-date-input"
@@ -461,7 +480,7 @@ export function JourneyFinderPage({
                 value={journeyDate}
                 min={todayIso}
                 onChange={(e) => setJourneyDate(e.target.value || todayIso)}
-                className="h-10 w-full rounded-lg border border-bv-border bg-bv-bg px-2.5 text-xs sm:text-sm font-medium text-bv-text focus:border-[#B83208] focus:bg-bv-surface focus:outline-none"
+                className="h-10 w-full min-w-0 rounded-lg border border-bv-border bg-bv-bg px-2 text-xs sm:text-sm font-medium text-bv-text focus:border-[#B83208] focus:bg-bv-surface focus:outline-none"
               />
             </div>
 
@@ -469,7 +488,7 @@ export function JourneyFinderPage({
               type="button"
               disabled={!fromQuery.trim() || !toQuery.trim() || isLoading}
               onClick={() => void runSearch()}
-              className="flex h-10 items-center justify-center gap-2 rounded-[12px] bg-[#B83208] px-5 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-[#962706] disabled:opacity-45"
+              className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[12px] bg-[#B83208] px-3.5 xl:px-5 text-xs sm:text-sm font-bold text-white shadow-sm whitespace-nowrap hover:bg-[#962706] disabled:opacity-45"
             >
               <Search className="h-4 w-4" aria-hidden="true" />
               <span>{t(language, 'findJourneys')}</span>
@@ -541,11 +560,12 @@ export function JourneyFinderPage({
             />
           ) : (
             <>
-              {/* Sort & Count Bar */}
+              {/* Sort & Separated Availability Count Bar */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-bv-border bg-bv-surface px-3 py-2">
                 <span className="text-xs font-bold text-bv-text">
-                  {directOptions.length} {t(language, 'directTrip')} · {transferOptions.length}{' '}
-                  {language === 'te' ? 'కనెక్టింగ్' : 'Connecting'}
+                  {journeyCounts
+                    ? `${journeyCounts.liveApproachingCount} live · ${journeyCounts.upcomingScheduledCount} scheduled · ${journeyCounts.unconfirmedTimetableCount} unconfirmed · ${transferOptions.length} ${language === 'te' ? 'కనెక్టింగ్' : 'connecting'}`
+                    : `${directOptions.length} ${t(language, 'directTrip')} · ${transferOptions.length} ${language === 'te' ? 'కనెక్టింగ్' : 'Connecting'}`}
                 </span>
                 <div className="flex items-center gap-1">
                   {(
@@ -570,6 +590,14 @@ export function JourneyFinderPage({
                   ))}
                 </div>
               </div>
+
+              {calendarReliability === 'single_daily_unconfirmed' &&
+                journeyCounts &&
+                journeyCounts.unconfirmedTimetableCount > 0 && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-900">
+                    {t(language, 'unconfirmedCalendarNotice')}
+                  </div>
+                )}
 
               {focusedRouteId && associatedLiveCount > 0 && (
                 <div className="flex items-center justify-between rounded-lg border border-emerald-200 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/15 px-3 py-1.5 text-xs text-[#16A34A] dark:text-emerald-300">
@@ -653,6 +681,19 @@ export function JourneyFinderPage({
                   </ul>
                 </section>
               )}
+
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-bv-border bg-bv-surface px-3 py-2 text-[11px]">
+                <span className="text-bv-muted">{t(language, 'officialBookingCta')}</span>
+                <a
+                  href="https://www.apsrtconline.in/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1 font-bold text-[#B83208] hover:underline"
+                >
+                  <span>apsrtconline.in</span>
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                </a>
+              </div>
             </>
           )}
         </section>
@@ -840,11 +881,19 @@ function JourneyResultCard({
               className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
                 hasAnyLive
                   ? 'border-emerald-200 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/15 text-[#16A34A] dark:text-emerald-300'
-                  : 'border-bv-border bg-bv-bg text-bv-muted'
+                  : (option.availabilityStatus as AvailabilityStatus) === 'SCHEDULED'
+                    ? 'border-blue-200 bg-blue-50 text-[#0645E8]'
+                    : 'border-amber-200 bg-amber-50 text-amber-800'
               }`}
             >
               <Radio className="h-2.5 w-2.5" aria-hidden="true" />
-              <span>{hasAnyLive ? t(language, 'gpsAvailableTag') : t(language, 'scheduledOnlyTag')}</span>
+              <span>
+                {hasAnyLive
+                  ? t(language, 'statusLiveApproaching')
+                  : option.availabilityStatus === 'SCHEDULED'
+                    ? t(language, 'statusScheduled')
+                    : t(language, 'statusScheduledUnconfirmed')}
+              </span>
             </span>
           </div>
         </div>

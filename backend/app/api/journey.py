@@ -2,9 +2,12 @@
 
 from fastapi import APIRouter, Query
 
+from app.core.config import settings
 from app.models.journey import (
     JourneyLeg,
     JourneyOption,
+    JourneySearchCounts,
+    JourneySearchResponse,
     NearbyBusItem,
     NearbyStopDetail,
     StopArrivalItem,
@@ -12,7 +15,14 @@ from app.models.journey import (
 )
 from app.services.feed_poller import feed_cache
 from app.services.gtfs_queries import is_gtfs_ready
-from app.services.journey_service import get_nearby_stops, haversine_km, plan_journey, search_stops
+from app.services.journey_service import (
+    get_nearby_stops,
+    haversine_km,
+    now_ist,
+    plan_journey,
+    plan_journey_detailed,
+    search_stops,
+)
 from app.services.reclaim_transit import reclaim_transit_client
 
 router = APIRouter(prefix="/api/v1", tags=["journey"])
@@ -25,10 +35,12 @@ async def buses_nearby(
     radius_km: float = Query(default=10.0, gt=0.1, le=100.0),
     limit: int = Query(default=20, ge=1, le=50),
 ) -> list[NearbyBusItem]:
-    """Return live APSRTC buses closest to the given coordinates using Haversine distance."""
+    """Return live APSRTC passenger buses closest to coordinates using Haversine distance."""
     snapshot = await feed_cache.get_live_vehicles()
     ranked: list[tuple[float, NearbyBusItem]] = []
     for v in snapshot.vehicles:
+        if not v.isPassengerService or v.freshness == "unavailable":
+            continue
         if v.latitude is None or v.longitude is None:
             continue
         dist = haversine_km(lat, lon, v.latitude, v.longitude)
@@ -163,42 +175,11 @@ async def stops_nearby(
     return details
 
 
-@router.get("/journey", response_model=list[JourneyOption])
-async def journey_plan(
-    from_stop: str = Query(..., min_length=1),
-    to_stop: str = Query(..., min_length=1),
-    from_name: str | None = Query(default=None),
-    to_name: str | None = Query(default=None),
-    journey_date: str | None = Query(default=None, description="Optional YYYY-MM-DD journey date"),
-    limit: int = Query(default=12, ge=1, le=30),
+def _parse_reclaim_plan_options(
+    remote: dict[str, object] | None,
 ) -> list[JourneyOption]:
-    """Plan direct and transfer APSRTC journeys using local GTFS or Reclaim /transit/v1/plan."""
-    snapshot = await feed_cache.get_live_vehicles()
-    local_options = plan_journey(
-        from_stop_id=from_stop,
-        to_stop_id=to_stop,
-        from_name=from_name,
-        to_name=to_name,
-        journey_date=journey_date,
-        live_vehicles=snapshot.vehicles,
-        limit=limit,
-    )
-    if local_options:
-        return local_options
-
-    # Augment/fallback with Reclaim Transit planner (supports towns, landmarks, walks & transfers).
-    remote = await reclaim_transit_client.get_json(
-        "/plan",
-        {
-            "system": "apsrtc",
-            "from": from_name or from_stop,
-            "to": to_name or to_stop,
-            "max": min(limit, 6),
-        },
-    )
     if not remote:
         return []
-
     options_raw = remote.get("options") if isinstance(remote.get("options"), list) else []
     parsed_options: list[JourneyOption] = []
     for opt in options_raw:
@@ -225,6 +206,8 @@ async def journey_plan(
                         arrivalTime=None,
                         durationMinutes=int(leg["walk_min"]) if isinstance(leg.get("walk_min"), (int, float)) else None,
                         stopCount=0,
+                        availabilityStatus="SCHEDULED_UNCONFIRMED",
+                        scheduleConfirmed=False,
                     )
                 )
             else:
@@ -244,6 +227,8 @@ async def journey_plan(
                         arrivalTime=str(leg.get("arrive_at")) if leg.get("arrive_at") else None,
                         durationMinutes=None,
                         stopCount=int(leg["stops"]) if isinstance(leg.get("stops"), int) else 0,
+                        availabilityStatus="SCHEDULED_UNCONFIRMED",
+                        scheduleConfirmed=False,
                         everyMinutes=int(leg["every_min"]) if isinstance(leg.get("every_min"), (int, float)) else None,
                         alternativeRoutes=[str(r) for r in alts] if isinstance(alts, list) else [],
                     )
@@ -258,8 +243,111 @@ async def journey_plan(
                 transferWaitMinutes=int(opt["wait_min"]) if isinstance(opt.get("wait_min"), (int, float)) else None,
                 walkMinutes=int(opt["walk_min"]) if isinstance(opt.get("walk_min"), (int, float)) else None,
                 rideMinutes=int(opt["ride_min"]) if isinstance(opt.get("ride_min"), (int, float)) else None,
+                availabilityStatus="SCHEDULED_UNCONFIRMED",
+                scheduleConfirmed=False,
                 legs=legs,
-                scheduleSource="official_schedule",
+                scheduleSource="reclaim_plan_unconfirmed",
             )
         )
     return parsed_options
+
+
+@router.get("/journey/search", response_model=JourneySearchResponse)
+async def journey_search(
+    from_stop: str = Query(..., min_length=1),
+    to_stop: str = Query(..., min_length=1),
+    from_name: str | None = Query(default=None),
+    to_name: str | None = Query(default=None),
+    journey_date: str | None = Query(default=None, description="Optional YYYY-MM-DD journey date"),
+    only_upcoming: bool = Query(default=True),
+    limit: int = Query(default=20, ge=1, le=40),
+    debug: bool = Query(default=False),
+) -> JourneySearchResponse:
+    """
+    Search APSRTC journeys with separated direct/connecting sections, Asia/Kolkata calendar & time
+    validation, GTFS-RT CANCELED/SKIPPED/passed-stop exclusions, and honest status classification.
+    """
+    snapshot = await feed_cache.get_live_vehicles()
+    tu_index = feed_cache.get_cached_trip_updates_index()
+    include_diag = debug and settings.app_env != "production"
+
+    if is_gtfs_ready():
+        return plan_journey_detailed(
+            from_stop_id=from_stop,
+            to_stop_id=to_stop,
+            from_name=from_name,
+            to_name=to_name,
+            journey_date=journey_date,
+            live_vehicles=snapshot.vehicles,
+            trip_updates_index=tu_index,
+            limit=limit,
+            only_upcoming=only_upcoming,
+            include_transfers=True,
+            include_diagnostics=include_diag,
+        )
+
+    remote = await reclaim_transit_client.get_json(
+        "/plan",
+        {
+            "system": "apsrtc",
+            "from": from_name or from_stop,
+            "to": to_name or to_stop,
+            "max": min(limit, 6),
+        },
+    )
+    fallback_opts = _parse_reclaim_plan_options(remote)
+    direct = [o for o in fallback_opts if o.kind == "direct"]
+    transfers = [o for o in fallback_opts if o.kind == "transfer"]
+    ist_cur = now_ist()
+    return JourneySearchResponse(
+        journeyDate=(journey_date or ist_cur.date().isoformat()),
+        searchTimeIst=ist_cur.strftime("%H:%M:%S"),
+        calendarReliability="single_daily_unconfirmed",
+        directOptions=direct,
+        transferOptions=transfers,
+        counts=JourneySearchCounts(
+            liveApproachingCount=0,
+            upcomingScheduledCount=0,
+            unconfirmedTimetableCount=len(direct),
+            connectingCount=len(transfers),
+            directTotalCount=len(direct),
+        ),
+    )
+
+
+@router.get("/journey", response_model=list[JourneyOption])
+async def journey_plan(
+    from_stop: str = Query(..., min_length=1),
+    to_stop: str = Query(..., min_length=1),
+    from_name: str | None = Query(default=None),
+    to_name: str | None = Query(default=None),
+    journey_date: str | None = Query(default=None, description="Optional YYYY-MM-DD journey date"),
+    only_upcoming: bool | None = Query(default=None),
+    limit: int = Query(default=12, ge=1, le=30),
+) -> list[JourneyOption]:
+    """Plan direct and transfer APSRTC journeys using local GTFS or Reclaim /transit/v1/plan."""
+    snapshot = await feed_cache.get_live_vehicles()
+    tu_index = feed_cache.get_cached_trip_updates_index()
+    if is_gtfs_ready():
+        return plan_journey(
+            from_stop_id=from_stop,
+            to_stop_id=to_stop,
+            from_name=from_name,
+            to_name=to_name,
+            journey_date=journey_date,
+            live_vehicles=snapshot.vehicles,
+            trip_updates_index=tu_index,
+            only_upcoming=only_upcoming,
+            limit=limit,
+        )
+
+    remote = await reclaim_transit_client.get_json(
+        "/plan",
+        {
+            "system": "apsrtc",
+            "from": from_name or from_stop,
+            "to": to_name or to_stop,
+            "max": min(limit, 6),
+        },
+    )
+    return _parse_reclaim_plan_options(remote)

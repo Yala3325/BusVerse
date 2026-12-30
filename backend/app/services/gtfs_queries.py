@@ -65,6 +65,9 @@ def get_gtfs_status(db_path: Path | None = None) -> GtfsAvailabilityResponse:
         version_row = conn.execute(
             select(gtfs_meta.c.value).where(gtfs_meta.c.key == "feed_version")
         ).scalar_one_or_none()
+        cal_rel_row = conn.execute(
+            select(gtfs_meta.c.value).where(gtfs_meta.c.key == "calendar_reliability")
+        ).scalar_one_or_none()
 
     return GtfsAvailabilityResponse(
         available=route_count > 0,
@@ -72,6 +75,7 @@ def get_gtfs_status(db_path: Path | None = None) -> GtfsAvailabilityResponse:
         stopCount=int(stop_count),
         tripCount=int(trip_count),
         feedVersion=version_row,
+        calendarReliability=cal_rel_row,
         message=None if route_count > 0 else "GTFS tables exist but contain zero routes.",
     )
 
