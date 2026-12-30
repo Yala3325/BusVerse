@@ -92,7 +92,7 @@ const SAMPLE_VEHICLES: VehicleObservation[] = [
   },
 ];
 
-describe('ManaMitra core frontend utilities', () => {
+describe('Sanchari Yatra core frontend utilities', () => {
   it('filters vehicles by search query, category, and GPS freshness', () => {
     expect(
       filterVehicles(SAMPLE_VEHICLES, { query: 'AP39Z', categories: [], freshness: 'all' }),
@@ -139,8 +139,8 @@ describe('ManaMitra core frontend utilities', () => {
       expect(t('en', key).length).toBeGreaterThan(0);
       expect(t('te', key).length).toBeGreaterThan(0);
     }
-    expect(t('en', 'brandName')).toBe('ManaMitra');
-    expect(t('te', 'brandName')).toBe('మన మిత్ర');
+    expect(t('en', 'brandName')).toBe('Sanchari Yatra');
+    expect(t('te', 'brandName')).toBe('సంచారి యాత్ర');
     expect(getCategoryLabel('te', 'pallevelugu')).toBe('పల్లె వెలుగు');
   });
 

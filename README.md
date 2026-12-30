@@ -1,15 +1,15 @@
-# ManaMitra (మన మిత్ర)
+# Sanchari Yatra (సంచారి యాత్ర)
 
 **మీ ప్రయాణానికి మా తోడు · Your Travel Companion**  
 An independent, mobile-first APSRTC live bus tracking and journey planning platform for Andhra Pradesh — engineered at ₹0 development & initial deployment cost.
 
-> **Disclaimer:** ManaMitra is an independent passenger platform and is not an official government or APSRTC application. Live GPS telemetry is sourced via open Reclaim.city APSRTC feeds (ODbL v1.0).
+> **Disclaimer:** Sanchari Yatra is an independent passenger platform and is not an official government or APSRTC application. Live GPS telemetry is sourced via open Reclaim.city APSRTC feeds (ODbL v1.0).
 
 ---
 
 ## Development Status (All 12 Stages Implemented)
 
-- **ManaMitra Complete Redesign Report:** [ManaMitra Redesign Report](MANAMITRA_REDESIGN_REPORT.md)
+- **Sanchari Yatra Complete Redesign Report:** [Sanchari Yatra Redesign Report](SANCHARI_YATRA_REDESIGN_REPORT.md)
 - **Planning & Architecture:** [PRD](docs/PRD.md), [TRD](docs/TRD.md), [Architecture](docs/ARCHITECTURE.md)
 - **API Verification:** [API Validation](docs/API_VALIDATION.md)
 - **Full Stack & QA:** [Implementation Plan](docs/IMPLEMENTATION_PLAN.md), [QA & Deployment Guide](docs/QA_DEPLOYMENT.md)

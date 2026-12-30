@@ -26,8 +26,8 @@ interface MobileHeaderProps {
 }
 
 /**
- * Clean white responsive ManaMitra navigation header (60-64px) with subtle bottom border,
- * ManaMitra logo (38px icon + 24px wordmark) on the left and hamburger drawer on the right.
+ * Clean white responsive Sanchari Yatra navigation header (62px) with subtle bottom border,
+ * Sanchari Yatra logo (38px icon + 22px wordmark) on the left and hamburger drawer on the right.
  */
 export function MobileHeader({
   language,
@@ -74,7 +74,7 @@ export function MobileHeader({
     {
       id: 'about',
       to: '/about',
-      label: language === 'te' ? 'మన మిత్ర గురించి' : 'About ManaMitra',
+      label: language === 'te' ? 'సంచారి యాత్ర గురించి' : 'About Sanchari Yatra',
       icon: Info,
     },
   ];
@@ -85,7 +85,7 @@ export function MobileHeader({
         <button
           type="button"
           onClick={() => onNavigate('/')}
-          aria-label="ManaMitra Home"
+          aria-label="Sanchari Yatra Home"
           className="flex min-h-[44px] items-center text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0045EE] rounded-lg"
         >
           <BrandLogo language={language} theme={theme} compact />

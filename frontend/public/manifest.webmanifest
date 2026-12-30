@@ -1,7 +1,7 @@
 {
-  "name": "ManaMitra | APSRTC Live Bus Tracking",
-  "short_name": "ManaMitra",
-  "description": "Find APSRTC buses, explore routes and track your journey in real time across Andhra Pradesh.",
+  "name": "Sanchari Yatra | APSRTC Live Bus Tracking",
+  "short_name": "Sanchari Yatra",
+  "description": "Find APSRTC buses, explore routes and track your journey in real time across Andhra Pradesh with Sanchari Yatra.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#F8FAFC",

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Language } from '@/types/transit';
 import { t } from '@/utils/i18n';
 
@@ -7,26 +8,41 @@ interface CountrysideHeroProps {
 }
 
 /**
- * Original Andhra Pradesh countryside vector banner:
+ * Original Andhra Pradesh countryside vector & WebP hero banner:
  * Blue sky, Eastern Ghats hills, lush green agricultural fields, coconut palms,
  * curved highway, and a green-and-white APSRTC Palle Velugu bus.
  */
 export function CountrysideHero({ language, compact = false }: CountrysideHeroProps) {
+  const [webpReady, setWebpReady] = useState(true);
+
   return (
     <section
       aria-label={t(language, 'heroHeading')}
       className={`relative w-full overflow-hidden bg-gradient-to-b from-[#DBEAFE] via-[#E0F2FE] to-[#F8FAFC] ${
-        compact ? 'rounded-2xl border border-[#DCE3ED] pb-4 pt-3' : 'pb-12 pt-5'
+        compact
+          ? 'rounded-[16px] border border-[#DCE3ED] min-h-[150px] pb-6 pt-4'
+          : 'min-h-[29dvh] sm:min-h-[225px] pb-14 pt-5'
       }`}
     >
-      {/* Background Andhra Pradesh Countryside Artwork */}
-      <svg
-        viewBox="0 0 800 260"
-        fill="none"
-        preserveAspectRatio="xMidYMax slice"
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 h-full w-full"
-      >
+      {/* Pre-generated countryside WebP when present, with crisp inline SVG fallback */}
+      {webpReady && (
+        <img
+          src="/images/hero/andhra-landscape.webp"
+          alt="Andhra Pradesh countryside highway with APSRTC Palle Velugu bus"
+          onError={() => setWebpReady(false)}
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-bottom"
+        />
+      )}
+
+      {/* Fallback & crisp vector overlay when WebP is unavailable */}
+      {!webpReady && (
+        <svg
+          viewBox="0 0 800 260"
+          fill="none"
+          preserveAspectRatio="xMidYMax slice"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full"
+        >
         <defs>
           <linearGradient id="mmSky" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#CBE4FF" />
@@ -103,14 +119,15 @@ export function CountrysideHero({ language, compact = false }: CountrysideHeroPr
           <circle cx="22" cy="34" r="5.5" fill="#081733" stroke="#FFFFFF" strokeWidth="2" />
           <circle cx="66" cy="34" r="5.5" fill="#081733" stroke="#FFFFFF" strokeWidth="2" />
         </g>
-      </svg>
+        </svg>
+      )}
 
-      {/* Readable Foreground Copy */}
-      <div className="relative z-10 mx-auto max-w-md px-4 text-center">
-        <div className="inline-block rounded-2xl bg-white/80 px-4 py-2 backdrop-blur-sm border border-white/80 shadow-sm">
+      {/* Upper-left Hero Copy (matches approved layout) */}
+      <div className="relative z-10 mx-auto max-w-lg px-4 text-left">
+        <div className="inline-block max-w-[85%] rounded-[14px] bg-white/82 px-3.5 py-2 backdrop-blur-sm border border-white/85 shadow-sm">
           <h1
             className={`${
-              compact ? 'text-[22px]' : 'text-[28px] sm:text-[32px]'
+              compact ? 'text-[22px]' : 'text-[28px] min-[390px]:text-[31px] sm:text-[34px]'
             } font-extrabold leading-tight tracking-tight text-[#081733]`}
           >
             {t(language, 'heroHeading')}

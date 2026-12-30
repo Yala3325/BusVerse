@@ -20,6 +20,7 @@ const config: Config = {
           warning: '#F97316',
           error: '#DC2626',
           halo: '#00DCC8',
+          logoAccent: '#00D6B2',
         },
         bv: {
           navy: '#081733',

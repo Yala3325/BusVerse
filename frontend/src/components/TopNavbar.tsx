@@ -28,7 +28,7 @@ interface TopNavbarProps {
 }
 
 /**
- * Clean white desktop header featuring ManaMitra horizontal logo (44px pin + wordmark),
+ * Clean white desktop header featuring Sanchari Yatra horizontal logo (46px pin + wordmark),
  * horizontal navigation tabs, live GPS status pill, English/Telugu switcher, and Light/Dark toggle.
  */
 export function TopNavbar({

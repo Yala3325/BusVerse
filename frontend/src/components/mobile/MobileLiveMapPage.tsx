@@ -222,7 +222,7 @@ export function MobileLiveMapPage({
   const handleShareBus = async () => {
     if (!selectedBus) return;
     const shareUrl = `${window.location.origin}/live?bus=${encodeURIComponent(selectedBus.vehicleId)}`;
-    const shareTitle = `ManaMitra · ${busCategoryLabel} ${selectedBus.serviceNumber ?? ''}`;
+    const shareTitle = `Sanchari Yatra · ${busCategoryLabel} ${selectedBus.serviceNumber ?? ''}`;
     try {
       if (navigator.share) {
         await navigator.share({ title: shareTitle, url: shareUrl });
@@ -276,7 +276,7 @@ export function MobileLiveMapPage({
 
   const statusPillCls =
     gpsStatus.badgeColor === 'green'
-      ? 'bg-[#16A34A] text-white'
+      ? 'bg-[#DCFCE7] text-[#16A34A] border border-[#16A34A]/25'
       : gpsStatus.badgeColor === 'orange'
         ? 'bg-[#F97316] text-white'
         : gpsStatus.badgeColor === 'red'
@@ -286,7 +286,7 @@ export function MobileLiveMapPage({
   const previewList = filteredVehicles.slice(0, 40);
 
   return (
-    <div className="flex h-[calc(100dvh-60px)] flex-col overflow-hidden bg-bv-bg">
+    <div className="flex h-[calc(100dvh-62px)] flex-col overflow-hidden bg-bv-bg">
       {/* Compact Live Tracking Sub-header */}
       <div className="z-30 shrink-0 border-b border-bv-border bg-bv-surface px-4 py-2 space-y-2">
         <div className="flex items-center justify-between gap-2">
@@ -495,7 +495,7 @@ export function MobileLiveMapPage({
                         className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${statusPillCls}`}
                       >
                         {gpsStatus.badgeColor === 'green' && (
-                          <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A]" />
                         )}
                         <span>{gpsStatus.label}</span>
                       </span>

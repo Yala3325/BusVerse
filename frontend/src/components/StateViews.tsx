@@ -1,14 +1,14 @@
 import { AlertCircle, Bus, RefreshCw } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ThemeMode } from '@/types/transit';
-import { ManaMitraPinIcon } from './BrandLogo';
+import { SanchariPinIcon } from './BrandLogo';
 
 export function LoadingSkeleton({ label }: { label: string; theme?: ThemeMode }) {
   return (
     <div className="flex flex-col justify-center space-y-3 p-5" role="status" aria-label={label}>
       <div className="flex items-center gap-2.5">
         <div className="animate-pulse">
-          <ManaMitraPinIcon size={28} />
+          <SanchariPinIcon size={28} />
         </div>
         <span className="text-xs font-medium text-bv-muted">{label}</span>
       </div>

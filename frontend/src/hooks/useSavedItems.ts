@@ -40,5 +40,9 @@ export function useSavedItems() {
     });
   }, []);
 
-  return { items, removeItem, toggleItem };
+  const clearAll = useCallback(() => {
+    setItems([]);
+  }, []);
+
+  return { items, removeItem, toggleItem, clearAll };
 }

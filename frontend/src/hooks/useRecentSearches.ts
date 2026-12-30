@@ -87,6 +87,11 @@ export function useRecentSearches() {
     setRecentJourneys([]);
   }, []);
 
+  const clearAllHistory = useCallback(() => {
+    setRecentJourneys([]);
+    setRecentStops([]);
+  }, []);
+
   return {
     recentJourneys,
     recentStops,
@@ -94,5 +99,6 @@ export function useRecentSearches() {
     recordStop,
     removeJourney,
     clearRecentJourneys,
+    clearAllHistory,
   };
 }

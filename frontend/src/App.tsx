@@ -77,9 +77,9 @@ class Scene3DErrorBoundary extends Component<
 }
 
 /**
- * ManaMitra Application Root:
+ * Sanchari Yatra Application Root:
  * - Desktop (>=1024px): White TopNavbar, Journey Finder split layout, Live Radar, Transit Explorer, Nearby, Saved, and 3D Coach.
- * - Mobile (<1024px): 4-page ManaMitra mobile website (/, /results, /live, /bus/:id) with white MobileHeader + Hamburger drawer,
+ * - Mobile (<1024px): 4-page Sanchari Yatra mobile website (/, /results, /live, /bus/:id) with white MobileHeader + Hamburger drawer,
  *   map-free countryside hero homepage (/), History API navigation, and zero bottom navigation bar.
  */
 export function App() {
@@ -87,7 +87,7 @@ export function App() {
   const { route: mobileRoute, navigate: mobileNavigate, goBack: mobileGoBack } = useMobileRouter();
   const [theme, toggleTheme] = useTheme();
   const [language, toggleLanguage] = useLanguage();
-  const { items: savedItems, removeItem, toggleItem } = useSavedItems();
+  const { items: savedItems, removeItem, toggleItem, clearAll: clearSavedItems } = useSavedItems();
   const {
     recentJourneys,
     recentStops,
@@ -95,6 +95,7 @@ export function App() {
     recordStop,
     removeJourney,
     clearRecentJourneys,
+    clearAllHistory,
   } = useRecentSearches();
   const {
     vehicles,
@@ -711,6 +712,7 @@ export function App() {
                 language={language}
                 recentJourneys={recentJourneys}
                 onBack={() => mobileGoBack('/')}
+                onRemoveJourney={removeJourney}
                 onClearAll={clearRecentJourneys}
                 onSelectJourney={(item) => {
                   const today = getAsiaKolkataTodayIso();
@@ -739,6 +741,10 @@ export function App() {
                 onBack={() => mobileGoBack('/')}
                 onToggleLanguage={toggleLanguage}
                 onToggleTheme={toggleTheme}
+                onClearLocalData={() => {
+                  clearAllHistory();
+                  clearSavedItems();
+                }}
               />
             )}
 

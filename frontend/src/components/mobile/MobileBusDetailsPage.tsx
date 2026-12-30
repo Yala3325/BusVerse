@@ -67,7 +67,7 @@ function parseClockMins(raw: string | null): number | null {
 }
 
 /**
- * ManaMitra Bus Details Page (/bus/:id — Fourth Reference Screen):
+ * Sanchari Yatra Bus Details Page (/bus/:id — Fourth Reference Screen):
  * Large genuine APSRTC photograph inside #EAF3FF light sky-blue backdrop,
  * bold category/service/AC/registration/depot metadata, vertical Journey Timeline
  * (green check completed, blue bus icon + #EAF3FF highlighted row for current stop,
