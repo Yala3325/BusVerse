@@ -18,6 +18,10 @@ interface VehicleMotionState {
   observedEpochMs: number;
   freshness: VehicleObservation['freshness'];
 
+  // Smooth shortest-angle bearing interpolation state
+  currentBearing: number | null;
+  targetBearing: number | null;
+
   // Route-constrained continuous motion state
   routeKey: string | null;
   orientedGeometry: Array<[number, number]> | null;
@@ -72,6 +76,45 @@ const MAX_EXTRAPOLATION_WINDOW_SEC = 75;
 const MAX_GPS_AGE_SEC = 180;
 const MAX_EXTRAPOLATION_METERS = 1500;
 const CORRECTION_TAU_SEC = 2.2;
+
+/**
+ * Shortest-angle linear interpolation in [0, 360) degrees so turns never spin ~340 deg backwards.
+ */
+export function lerpAngleDeg(fromDeg: number, toDeg: number, alpha: number): number {
+  const f = ((fromDeg % 360) + 360) % 360;
+  const t = ((toDeg % 360) + 360) % 360;
+  const diff = ((t - f + 540) % 360) - 180;
+  return (((f + diff * Math.max(0, Math.min(1, alpha))) % 360) + 360) % 360;
+}
+
+/**
+ * Computes reliable geodesic travel bearing (0=North..359) from consecutive coordinates
+ * or validated GPS bearing when reported.
+ */
+export function getVehicleHeading(
+  reportedBearing: number | null,
+  prevLon: number | null,
+  prevLat: number | null,
+  nextLon: number,
+  nextLat: number,
+): number | null {
+  if (reportedBearing !== null && Number.isFinite(reportedBearing)) {
+    return ((reportedBearing % 360) + 360) % 360;
+  }
+  if (prevLon === null || prevLat === null) return null;
+  const dist = haversineMeters(prevLon, prevLat, nextLon, nextLat);
+  if (dist < 2) return null;
+
+  const phi1 = (prevLat * Math.PI) / 180;
+  const phi2 = (nextLat * Math.PI) / 180;
+  const dLambda = ((nextLon - prevLon) * Math.PI) / 180;
+  const y = Math.sin(dLambda) * Math.cos(phi2);
+  const x =
+    Math.cos(phi1) * Math.sin(phi2) -
+    Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
+  const deg = (Math.atan2(y, x) * 180) / Math.PI;
+  return ((deg % 360) + 360) % 360;
+}
 
 /**
  * Real-time, road-constrained GPS motion engine.
@@ -169,6 +212,7 @@ export class VehicleMotionEngine {
 
       const prev = this.states.get(v.vehicleId);
       if (!prev) {
+        const initHeading = v.bearing ?? match?.bearing ?? null;
         this.states.set(v.vehicleId, {
           gpsLon: v.longitude,
           gpsLat: v.latitude,
@@ -177,6 +221,8 @@ export class VehicleMotionEngine {
           observedAt: v.observedAt,
           observedEpochMs: obsEpochMs,
           freshness: v.freshness,
+          currentBearing: initHeading,
+          targetBearing: initHeading,
           routeKey: isRoadMatched && shape ? shape.key : null,
           orientedGeometry: isRoadMatched && match ? match.orientedGeometry : null,
           arcLengths: isRoadMatched && match ? match.arcLengths : null,
@@ -223,6 +269,17 @@ export class VehicleMotionEngine {
       const shapeJustBound = !prev.isRoadMatched && isRoadMatched;
       const distGpsMeters = haversineMeters(prev.gpsLon, prev.gpsLat, v.longitude, v.latitude);
       const hasNewFix = timestampAdvanced || distGpsMeters >= MIN_STEP_METERS;
+      const computedHeading = getVehicleHeading(
+        v.bearing ?? match?.bearing ?? null,
+        prev.gpsLon,
+        prev.gpsLat,
+        v.longitude,
+        v.latitude,
+      );
+      if (computedHeading !== null && (!isStationary || distGpsMeters >= MIN_STEP_METERS)) {
+        if (prev.currentBearing === null) prev.currentBearing = computedHeading;
+        prev.targetBearing = computedHeading;
+      }
 
       // Retain genuine GPS telemetry separately
       prev.gpsLon = v.longitude;
@@ -400,6 +457,13 @@ export class VehicleMotionEngine {
       const stepped = computeStateArc(st, frameNow, wallNow);
       st.displayedArcMeters = stepped.arcMeters;
       const pt = sampleRouteAtDistance(st.orientedGeometry, st.arcLengths, stepped.arcMeters);
+      const targetAngle = pt.bearing ?? st.targetBearing ?? st.gpsBearing;
+      if (targetAngle !== null) {
+        st.currentBearing =
+          st.currentBearing !== null
+            ? lerpAngleDeg(st.currentBearing, targetAngle, 0.28)
+            : targetAngle;
+      }
       return {
         vehicleId: v.vehicleId,
         busCategory: normCategory,
@@ -408,7 +472,7 @@ export class VehicleMotionEngine {
         latitude: pt.latitude,
         gpsLongitude: v.longitude,
         gpsLatitude: v.latitude,
-        bearing: pt.bearing ?? v.bearing,
+        bearing: st.currentBearing ?? pt.bearing ?? v.bearing,
         isEstimatedMovement: stepped.isEstimated,
         isRoadMatched: true,
         arcLengthMeters: stepped.arcMeters,
@@ -420,6 +484,13 @@ export class VehicleMotionEngine {
       Math.max(0, (frameNow - st.fallbackStartPerfMs) / FALLBACK_TWEEN_MS),
     );
     const eased = 1 - Math.pow(1 - rawProgress, 2);
+    const targetAngle = st.targetBearing ?? st.fallbackBearing ?? st.gpsBearing;
+    if (targetAngle !== null) {
+      st.currentBearing =
+        st.currentBearing !== null
+          ? lerpAngleDeg(st.currentBearing, targetAngle, rawProgress < 1 ? 0.25 : 1)
+          : targetAngle;
+    }
     return {
       vehicleId: v.vehicleId,
       busCategory: normCategory,
@@ -428,7 +499,7 @@ export class VehicleMotionEngine {
       latitude: st.fallbackFromLat + (st.fallbackToLat - st.fallbackFromLat) * eased,
       gpsLongitude: v.longitude,
       gpsLatitude: v.latitude,
-      bearing: v.bearing ?? st.fallbackBearing,
+      bearing: st.currentBearing ?? v.bearing ?? st.fallbackBearing,
       isEstimatedMovement: v.freshness === 'fresh' && rawProgress < 1,
       isRoadMatched: false,
       arcLengthMeters: null,
@@ -477,8 +548,13 @@ export class VehicleMotionEngine {
           );
           lon = pt.longitude;
           lat = pt.latitude;
-          if (pt.bearing !== null) {
-            bearing = pt.bearing;
+          const targetAngle = pt.bearing ?? st.targetBearing ?? st.gpsBearing;
+          if (targetAngle !== null) {
+            st.currentBearing =
+              st.currentBearing !== null
+                ? lerpAngleDeg(st.currentBearing, targetAngle, 0.28)
+                : targetAngle;
+            bearing = st.currentBearing;
           }
         } else {
           const rawProgress = Math.min(
@@ -493,7 +569,14 @@ export class VehicleMotionEngine {
           const eased = 1 - Math.pow(1 - rawProgress, 2);
           lon = st.fallbackFromLon + (st.fallbackToLon - st.fallbackFromLon) * eased;
           lat = st.fallbackFromLat + (st.fallbackToLat - st.fallbackFromLat) * eased;
-          if (bearing === null) bearing = st.fallbackBearing;
+          const targetAngle = st.targetBearing ?? st.fallbackBearing ?? bearing;
+          if (targetAngle !== null) {
+            st.currentBearing =
+              st.currentBearing !== null
+                ? lerpAngleDeg(st.currentBearing, targetAngle, active ? 0.25 : 1)
+                : targetAngle;
+            bearing = st.currentBearing;
+          }
         }
       } else if (activeRoute && v.vehicleId === selectedVehicleId) {
         const geom =
@@ -600,4 +683,30 @@ function computeStateArc(
     clampedArc > state.anchorArcMeters + 0.5 && clampedArc < state.routeTotalMeters - 1;
 
   return { arcMeters: clampedArc, isEstimated };
+}
+
+/**
+ * Feeds new GPS observations into a shared VehicleMotionEngine instance.
+ */
+export function updateVehiclePosition(
+  engine: VehicleMotionEngine,
+  vehicles: VehicleObservation[],
+  selectedVehicleId: string | null,
+  activeRoute: RouteDetail | null,
+  allowExtrapolation = true,
+): boolean {
+  return engine.ingest(vehicles, selectedVehicleId, activeRoute, allowExtrapolation);
+}
+
+/**
+ * Samples the current animation frame from a VehicleMotionEngine instance.
+ */
+export function animateVehicle(
+  engine: VehicleMotionEngine,
+  vehicles: VehicleObservation[],
+  selectedVehicleId: string | null,
+  activeRoute: RouteDetail | null,
+  frameNow = performance.now(),
+): LiveRenderSnapshot {
+  return engine.sampleFrame(vehicles, selectedVehicleId, activeRoute, frameNow);
 }

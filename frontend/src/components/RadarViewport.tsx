@@ -13,11 +13,14 @@ import type {
 } from '@/types/transit';
 import {
   BUS_ARROW_ICON_ID,
+  BUS_LABEL_BG_ID,
   BUS_LIVERY_SPECS,
   buildTopViewBusSvg,
+  getVehicleSize,
   registerRealisticBusIcons,
   resolveLiveryKey,
 } from '@/utils/busSvgMarkers';
+import { getBusCategory } from '@/utils/busCategories';
 import { t } from '@/utils/i18n';
 import {
   AP_CENTER,
@@ -38,52 +41,60 @@ const ROUTE_OVERLAY_SOURCE_ID = 'busverse-route-overlay';
 function createSelectedBusMarkerElement(
   category: BusCategory,
   serviceLabel: string,
+  zoom: number,
+  isFreshLive: boolean,
 ): HTMLDivElement {
   const liveryKey = resolveLiveryKey(category);
   const spec = BUS_LIVERY_SPECS[liveryKey];
-  const svgMarkup = buildTopViewBusSvg(spec, 34);
+  const { widthPx } = getVehicleSize(zoom, true);
+  const renderW = Math.max(18, Math.min(34, widthPx));
+  const svgMarkup = buildTopViewBusSvg(spec, renderW);
+  const categoryName = category === 'unclassified' ? 'APSRTC' : getBusCategory(category, 'en');
+  const fullLabel = serviceLabel ? `${categoryName} · ${serviceLabel}` : categoryName;
 
   const wrap = document.createElement('div');
   wrap.className = 'pointer-events-none relative flex items-center justify-center';
-  wrap.style.width = '68px';
-  wrap.style.height = '68px';
+  wrap.style.width = '88px';
+  wrap.style.height = '88px';
   wrap.style.zIndex = '30';
 
   const halo = document.createElement('div');
+  if (isFreshLive) {
+    halo.className = 'bv-cyan-halo-pulse';
+  }
   halo.style.position = 'absolute';
   halo.style.inset = '4px';
   halo.style.borderRadius = '9999px';
-  halo.style.background = 'rgba(0, 198, 215, 0.24)';
-  halo.style.border = '2.5px solid #00C6D7';
-  halo.style.boxShadow = '0 0 14px rgba(0, 198, 215, 0.45)';
+  halo.style.background = 'rgba(0, 220, 200, 0.18)';
+  halo.style.border = '1.5px solid #00DCC8';
   wrap.appendChild(halo);
 
-  const svgHost = document.createElement('div');
-  svgHost.style.position = 'relative';
-  svgHost.style.display = 'flex';
-  svgHost.style.alignItems = 'center';
-  svgHost.style.justifyContent = 'center';
-  svgHost.innerHTML = svgMarkup;
-  wrap.appendChild(svgHost);
+  const rotator = document.createElement('div');
+  rotator.className = 'bv-veh-rotator';
+  rotator.style.position = 'relative';
+  rotator.style.display = 'flex';
+  rotator.style.alignItems = 'center';
+  rotator.style.justifyContent = 'center';
+  rotator.style.transition = 'transform 120ms linear';
+  rotator.innerHTML = svgMarkup;
+  wrap.appendChild(rotator);
 
-  if (serviceLabel) {
-    const pill = document.createElement('div');
-    pill.style.position = 'absolute';
-    pill.style.top = '-14px';
-    pill.style.left = '50%';
-    pill.style.transform = 'translateX(-50%)';
-    pill.style.background = '#FFFFFF';
-    pill.style.color = '#102442';
-    pill.style.border = '1.5px solid #0952D9';
-    pill.style.borderRadius = '9999px';
-    pill.style.padding = '1px 7px';
-    pill.style.fontSize = '10px';
-    pill.style.fontWeight = '700';
-    pill.style.whiteSpace = 'nowrap';
-    pill.style.boxShadow = '0 2px 6px rgba(6, 29, 52, 0.18)';
-    pill.textContent = serviceLabel;
-    wrap.appendChild(pill);
-  }
+  const pill = document.createElement('div');
+  pill.style.position = 'absolute';
+  pill.style.left = 'calc(100% - 14px)';
+  pill.style.top = '50%';
+  pill.style.transform = 'translateY(-50%)';
+  pill.style.background = '#FFFFFF';
+  pill.style.color = '#102442';
+  pill.style.border = '1px solid #DCE5F0';
+  pill.style.borderRadius = '8px';
+  pill.style.padding = '3px 8px';
+  pill.style.fontSize = '12px';
+  pill.style.fontWeight = '700';
+  pill.style.whiteSpace = 'nowrap';
+  pill.style.boxShadow = '0 2px 8px rgba(6, 29, 52, 0.18)';
+  pill.textContent = fullLabel;
+  wrap.appendChild(pill);
 
   return wrap;
 }
@@ -111,6 +122,7 @@ interface RadarViewportProps {
   endpointMarkers?: EndpointMarkers | null;
   endpointPalette?: 'default' | 'mobile';
   routeFitToken?: number;
+  bottomPaddingPx?: number;
   isFollowing: boolean;
   usingCachedSnapshot?: boolean;
   feedErrorMessage: string | null;
@@ -226,11 +238,33 @@ function attach3DBuildingsLayer(map: maplibregl.Map): void {
   }
 }
 
+function applyReferenceLightMapColors(map: maplibregl.Map): void {
+  try {
+    const layers = map.getStyle()?.layers ?? [];
+    for (const layer of layers) {
+      const id = layer.id;
+      if (id === 'background' && layer.type === 'background') {
+        map.setPaintProperty(id, 'background-color', '#F4F5EE');
+      } else if (id.startsWith('water') && layer.type === 'fill') {
+        map.setPaintProperty(id, 'fill-color', '#A7DCE7');
+      } else if (
+        (id.includes('park') || id.includes('wood') || id.includes('grass') || id.includes('farmland')) &&
+        layer.type === 'fill'
+      ) {
+        map.setPaintProperty(id, 'fill-color', '#DDEFCB');
+      }
+    }
+  } catch {
+    // Preserve default style colors if active style schema differs.
+  }
+}
+
 function attachBusLayers(
   map: maplibregl.Map,
   geojson: GeoJSON.FeatureCollection<GeoJSON.Point>,
   routeGeoJson: GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point>,
 ): void {
+  applyReferenceLightMapColors(map);
   attach3DBuildingsLayer(map);
   const fontStack = resolveStyleFontStack(map);
 
@@ -271,7 +305,7 @@ function attachBusLayers(
     });
   }
 
-  // Upcoming / active verified route line (Royal Blue #0952D9)
+  // Upcoming / active verified route line (Royal Blue #075BFF)
   if (!map.getLayer('route-overlay-line')) {
     map.addLayer({
       id: 'route-overlay-line',
@@ -280,9 +314,9 @@ function attachBusLayers(
       filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'segment'], 'completed']],
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
-        'line-color': '#0952D9',
-        'line-width': 5.5,
-        'line-opacity': 0.95,
+        'line-color': '#075BFF',
+        'line-width': 7,
+        'line-opacity': 0.96,
       },
     });
   }
@@ -405,7 +439,7 @@ function attachBusLayers(
     });
   }
 
-  // Unified realistic top-view miniature SVG bus layer for ALL unclustered vehicles (auto zoom-scaled)
+  // Unified realistic top-view miniature SVG bus layer for ALL unclustered vehicles (Zoom 5..19 proportional scaling)
   if (!map.getLayer('bus-unclustered-vehicles')) {
     map.addLayer({
       id: 'bus-unclustered-vehicles',
@@ -419,51 +453,49 @@ function attachBusLayers(
           ['linear'],
           ['zoom'],
           6,
-          ['case', ['==', ['get', 'isSelected'], true], 0.48, 0.34],
-          9,
-          ['case', ['==', ['get', 'isSelected'], true], 0.64, 0.48],
-          12,
-          ['case', ['==', ['get', 'isSelected'], true], 0.88, 0.68],
-          15,
-          ['case', ['==', ['get', 'isSelected'], true], 1.12, 0.9],
-          18,
-          ['case', ['==', ['get', 'isSelected'], true], 1.32, 1.1],
+          ['case', ['==', ['get', 'isSelected'], true], 0.34, 0.28],
+          10,
+          ['case', ['==', ['get', 'isSelected'], true], 0.52, 0.44],
+          13,
+          ['case', ['==', ['get', 'isSelected'], true], 0.74, 0.62],
+          16,
+          ['case', ['==', ['get', 'isSelected'], true], 0.98, 0.82],
+          19,
+          ['case', ['==', ['get', 'isSelected'], true], 1.18, 0.98],
         ],
         'icon-rotate': ['coalesce', ['get', 'bearing'], 0],
         'icon-rotation-alignment': 'map',
         'icon-allow-overlap': true,
       },
       paint: {
-        'icon-opacity': ['case', ['==', ['get', 'freshness'], 'stale'], 0.68, 1],
+        'icon-opacity': ['case', ['==', ['get', 'freshness'], 'stale'], 0.72, 1],
       },
     });
   }
 
-  // Floating white category labels beside buses & service number highlight for selected bus
+  // Floating horizontal white pill category labels beside buses (collision-managed)
   if (!map.getLayer('bus-category-labels')) {
     map.addLayer({
       id: 'bus-category-labels',
       type: 'symbol',
       source: BUS_SOURCE_ID,
-      filter: ['!', ['has', 'point_count']],
+      filter: ['all', ['!', ['has', 'point_count']], ['!=', ['get', 'isSelected'], true]],
       minzoom: 11.2,
       layout: {
-        'text-field': [
-          'case',
-          ['==', ['get', 'isSelected'], true],
-          ['get', 'serviceBadge'],
-          ['get', 'categoryLabel'],
-        ],
+        'icon-image': BUS_LABEL_BG_ID,
+        'icon-text-fit': 'both',
+        'icon-text-fit-padding': [3, 7, 3, 7],
+        'text-field': ['get', 'categoryLabel'],
         'text-font': fontStack,
-        'text-size': ['case', ['==', ['get', 'isSelected'], true], 11.5, 10],
-        'text-offset': [1.45, 0],
+        'text-size': 12,
+        'text-offset': [1.7, 0],
         'text-anchor': 'left',
-        'text-optional': true,
+        'text-optional': false,
+        'icon-allow-overlap': false,
+        'text-allow-overlap': false,
       },
       paint: {
-        'text-color': ['case', ['==', ['get', 'isSelected'], true], '#0952D9', '#102442'],
-        'text-halo-color': '#FFFFFF',
-        'text-halo-width': 2.2,
+        'text-color': '#102442',
       },
     });
   }
@@ -486,6 +518,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       endpointMarkers = null,
       endpointPalette = 'default',
       routeFitToken = 0,
+      bottomPaddingPx = 0,
       isFollowing,
       usingCachedSnapshot = false,
       feedErrorMessage,
@@ -514,6 +547,8 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
     const selectedVehicleIdRef = useRef(selectedVehicleId);
     const routeOverlayRef = useRef(routeOverlay);
     const isFollowingRef = useRef(isFollowing);
+    const bottomPaddingRef = useRef(bottomPaddingPx);
+    const usingCachedRef = useRef(usingCachedSnapshot);
     const viewModeRef = useRef(viewMode);
     const onSelectVehicleRef = useRef(onSelectVehicle);
     const onStopFollowingRef = useRef(onStopFollowing);
@@ -531,6 +566,8 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
     selectedVehicleIdRef.current = selectedVehicleId;
     routeOverlayRef.current = routeOverlay;
     isFollowingRef.current = isFollowing;
+    bottomPaddingRef.current = bottomPaddingPx;
+    usingCachedRef.current = usingCachedSnapshot;
     viewModeRef.current = viewMode;
     onSelectVehicleRef.current = onSelectVehicle;
     onStopFollowingRef.current = onStopFollowing;
@@ -806,19 +843,31 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
           activeMarkerKey = '';
           return;
         }
-        const key = `${pos.vehicleId}:${pos.busCategory}:${pos.serviceLabel}`;
+        const selectedBusObs = vehiclesRef.current.find((b) => b.vehicleId === pos.vehicleId);
+        const isFreshLive =
+          selectedBusObs?.freshness === 'fresh' && !usingCachedRef.current;
+        const zoomLevel = Math.round(map.getZoom());
+        const key = `${pos.vehicleId}:${pos.busCategory}:${pos.serviceLabel}:${zoomLevel}:${isFreshLive}`;
         if (!selectedMarkerRef.current || activeMarkerKey !== key) {
           selectedMarkerRef.current?.remove();
           activeMarkerKey = key;
           selectedMarkerRef.current = new maplibregl.Marker({
-            element: createSelectedBusMarkerElement(pos.busCategory, pos.serviceLabel),
-            rotationAlignment: 'map',
+            element: createSelectedBusMarkerElement(
+              pos.busCategory,
+              pos.serviceLabel,
+              zoomLevel,
+              isFreshLive,
+            ),
+            rotationAlignment: 'viewport',
           });
         }
-        selectedMarkerRef.current
-          .setLngLat([pos.longitude, pos.latitude])
-          .setRotation(pos.bearing ?? 0)
-          .addTo(map);
+        const rotEl = selectedMarkerRef.current
+          .getElement()
+          .querySelector<HTMLElement>('.bv-veh-rotator');
+        if (rotEl) {
+          rotEl.style.transform = `rotate(${pos.bearing ?? 0}deg)`;
+        }
+        selectedMarkerRef.current.setLngLat([pos.longitude, pos.latitude]).addTo(map);
       };
 
       const pushFullFrame = (nowMs: number, force = false): boolean => {
@@ -864,10 +913,11 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
             !map.isZooming()
           ) {
             const { longitude, latitude, bearing } = frame.selectedPosition;
+            const pad = bottomPaddingRef.current > 0 ? { bottom: bottomPaddingRef.current } : undefined;
             if (viewModeRef.current === '3d' && bearing !== null) {
-              map.jumpTo({ center: [longitude, latitude], bearing });
+              map.jumpTo({ center: [longitude, latitude], bearing, padding: pad });
             } else {
-              map.jumpTo({ center: [longitude, latitude] });
+              map.jumpTo({ center: [longitude, latitude], padding: pad });
             }
           }
         }
@@ -913,10 +963,11 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
           performance.now() > cameraBusyUntilRef.current &&
           !map.isZooming()
         ) {
+          const pad = bottomPaddingRef.current > 0 ? { bottom: bottomPaddingRef.current } : undefined;
           if (viewModeRef.current === '3d' && pos.bearing !== null) {
-            map.jumpTo({ center: [pos.longitude, pos.latitude], bearing: pos.bearing });
+            map.jumpTo({ center: [pos.longitude, pos.latitude], bearing: pos.bearing, padding: pad });
           } else {
-            map.jumpTo({ center: [pos.longitude, pos.latitude] });
+            map.jumpTo({ center: [pos.longitude, pos.latitude], padding: pad });
           }
         }
 
@@ -1033,15 +1084,17 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
       }
     }, [routeOverlay, routeFitToken, isLoading]);
 
-    // Snap camera onto bus when Follow Bus is toggled on
+    // Snap camera onto bus when Follow Bus is toggled on (accounting for bottom sheet padding)
     useEffect(() => {
       if (!isFollowing || !selectedVehicleId) return;
       const target = vehicles.find((bus) => bus.vehicleId === selectedVehicleId);
       if (!target || target.latitude === null || target.longitude === null) return;
       cameraBusyUntilRef.current = performance.now() + 550;
+      const pad = bottomPaddingRef.current > 0 ? { bottom: bottomPaddingRef.current } : undefined;
       mapRef.current?.easeTo({
         center: [target.longitude, target.latitude],
         zoom: Math.max(mapRef.current.getZoom(), 14),
+        padding: pad,
         duration: 450,
       });
     }, [isFollowing, selectedVehicleId]);

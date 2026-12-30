@@ -10,12 +10,16 @@ import {
   getBusBadgeColor,
   getBusCategory,
   getBusImage,
+  getGPSStatus,
+  getVehicleAsset,
+  normalizeBusCategory,
   normalizeBusType,
 } from '@/utils/busCategories';
 import {
   BUS_LIVERY_SPECS,
   buildTopViewBusSvg,
   getBusIconIdForCategory,
+  getVehicleSize,
   resolveLiveryKey,
 } from '@/utils/busSvgMarkers';
 import { checkVercelLiveHealth, fetchLiveVehicles } from '@/services/liveApi';
@@ -29,7 +33,13 @@ import { projectVehiclesTo3D } from '@/utils/geo3d';
 import { getCategoryLabel, t, type TranslationKey } from '@/utils/i18n';
 import { computeTripProgress, computeRouteArcLengths, matchPointToRoute, splitRouteAtDistance } from '@/utils/roadMatch';
 import { filterVehicles } from '@/utils/vehicleFilters';
-import { VehicleMotionEngine } from '@/utils/vehicleMotion';
+import {
+  animateVehicle,
+  getVehicleHeading,
+  lerpAngleDeg,
+  updateVehiclePosition,
+  VehicleMotionEngine,
+} from '@/utils/vehicleMotion';
 
 const SAMPLE_VEHICLES: VehicleObservation[] = [
   {
@@ -494,6 +504,20 @@ describe('BusVerse core frontend utilities', () => {
     expect(BUS_LIVERY_SPECS.garuda.primary).toBe('#F97316');
     expect(BUS_LIVERY_SPECS.amaravathi.primary).toBe('#D97706');
     expect(getBusIconIdForCategory('garuda')).toBe('bus-svg-garuda');
+    expect(getVehicleAsset('pallevelugu')).toBe('/vehicles/palle-velugu.svg');
+    expect(getVehicleAsset('express')).toBe('/vehicles/express.svg');
+    expect(getVehicleAsset('super_luxury')).toBe('/vehicles/super-luxury.svg');
+    expect(getVehicleAsset('unclassified')).toBe('/vehicles/default.svg');
+    expect(normalizeBusCategory('PALLE VELUGU')).toBe('pallevelugu');
+    expect(getVehicleSize(14, false)).toEqual({ widthPx: 17, lengthPx: 40 });
+    expect(getVehicleSize(14, true)).toEqual({ widthPx: 20, lengthPx: 48 });
+    expect(lerpAngleDeg(350, 10, 0.5)).toBeCloseTo(0, 4);
+    expect(getVehicleHeading(null, 80.6, 16.5, 80.61, 16.5)).toBeGreaterThan(85);
+    expect(getGPSStatus(SAMPLE_VEHICLES[0], false).badgeColor).toBe('green');
+    expect(getGPSStatus(SAMPLE_VEHICLES[1], false).badgeColor).toBe('red');
+    const motion = new VehicleMotionEngine();
+    expect(typeof updateVehiclePosition(motion, SAMPLE_VEHICLES, 'v1', null)).toBe('boolean');
+    expect(animateVehicle(motion, SAMPLE_VEHICLES, 'v1', null).selectedPosition?.vehicleId).toBe('v1');
     const svg = buildTopViewBusSvg(BUS_LIVERY_SPECS.indra);
     expect(svg).toContain('<svg');
     expect(svg).toContain('#00C6D7');

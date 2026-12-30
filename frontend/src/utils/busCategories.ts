@@ -15,9 +15,36 @@ export interface BusAmenitiesInfo {
 }
 
 export interface BusLiveStatusInfo {
-  state: 'live' | 'stale' | 'unavailable';
+  state: 'live' | 'delayed' | 'stale' | 'unavailable';
+  badgeColor: 'green' | 'orange' | 'grey' | 'red';
   label: string;
 }
+
+const VEHICLE_SVG_MAP: Record<BusCategory, string> = {
+  pallevelugu: '/vehicles/palle-velugu.svg',
+  express: '/vehicles/express.svg',
+  super_luxury: '/vehicles/super-luxury.svg',
+  ultra_deluxe: '/vehicles/ultra-deluxe.svg',
+  indra: '/vehicles/indra.svg',
+  garuda: '/vehicles/garuda.svg',
+  garuda_plus: '/vehicles/garuda-plus.svg',
+  amaravathi: '/vehicles/amaravathi.svg',
+  night_rider: '/vehicles/super-luxury.svg',
+  metro_express: '/vehicles/express.svg',
+  city_ordinary: '/vehicles/city-ordinary.svg',
+  vennela: '/vehicles/ultra-deluxe.svg',
+  dolphin_cruise: '/vehicles/garuda.svg',
+  metro_luxury: '/vehicles/indra.svg',
+  electric: '/vehicles/indra.svg',
+  unclassified: '/vehicles/default.svg',
+};
+
+export function getVehicleAsset(category: BusCategory | string | null | undefined): string {
+  const norm = normalizeBusType(category);
+  return VEHICLE_SVG_MAP[norm] ?? '/vehicles/default.svg';
+}
+
+export const normalizeBusCategory = normalizeBusType;
 
 export interface NormalizedBusDetails {
   category: BusCategory;
@@ -350,27 +377,45 @@ export function getBusAmenities(
   return { acLabel, classLabel, seatsLabel };
 }
 
+export function getGPSStatus(
+  bus: VehicleObservation | null | undefined,
+  usingCachedSnapshot = false,
+  language: Language = 'en',
+): BusLiveStatusInfo {
+  if (!bus || bus.latitude === null || bus.longitude === null || bus.freshness === 'unavailable') {
+    return {
+      state: 'unavailable',
+      badgeColor: 'red',
+      label: language === 'te' ? 'ట్రాకింగ్ అందుబాటులో లేదు' : 'Tracking unavailable',
+    };
+  }
+  if (usingCachedSnapshot) {
+    return {
+      state: 'stale',
+      badgeColor: 'grey',
+      label: language === 'te' ? 'చివరిగా తెలిసిన స్థానం' : 'Last known location',
+    };
+  }
+  if (bus.freshness === 'fresh') {
+    return {
+      state: 'live',
+      badgeColor: 'green',
+      label: language === 'te' ? 'లైవ్' : 'Live',
+    };
+  }
+  return {
+    state: 'delayed',
+    badgeColor: 'orange',
+    label: language === 'te' ? 'ఆలస్యం GPS' : 'Delayed GPS',
+  };
+}
+
 export function getBusLiveStatus(
   bus: VehicleObservation | null | undefined,
   usingCachedSnapshot = false,
   language: Language = 'en',
 ): BusLiveStatusInfo {
-  if (!bus || bus.latitude === null || bus.longitude === null) {
-    return {
-      state: 'unavailable',
-      label: language === 'te' ? 'GPS అందుబాటులో లేదు' : 'GPS unavailable',
-    };
-  }
-  if (bus.freshness === 'fresh' && !usingCachedSnapshot) {
-    return {
-      state: 'live',
-      label: language === 'te' ? 'లైవ్ GPS' : 'Live',
-    };
-  }
-  return {
-    state: 'stale',
-    label: language === 'te' ? 'చివరిగా తెలిసిన స్థానం' : 'Last known location',
-  };
+  return getGPSStatus(bus, usingCachedSnapshot, language);
 }
 
 export function getBusDetails(
