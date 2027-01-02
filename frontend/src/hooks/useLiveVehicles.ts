@@ -188,8 +188,15 @@ export function useLiveVehicles() {
         const { payload } = result;
 
         if (payload.vehicles.length > 0) {
+          const existingCount = storeRef.current.getAll().length;
+          const isSuspiciousPartialDrop =
+            existingCount >= 1000 &&
+            (payload.status.activeSource === 'failover' ||
+              payload.vehicles.length < Math.floor(existingCount * 0.45));
+
           const normalized = storeRef.current.ingest(payload.vehicles, {
             nowMs,
+            preserveUnmentioned: isSuspiciousPartialDrop,
             lastFeedUpdate: payload.status.latestFixAt ?? payload.status.lastSuccessAt,
             lastSuccessfulFetch: payload.status.fetchedAt ?? new Date(nowMs).toISOString(),
           });
@@ -200,9 +207,17 @@ export function useLiveVehicles() {
             freshVehicleCount: computedStats.freshGPS,
             staleVehicleCount: computedStats.delayedGPS,
             unavailableVehicleCount: computedStats.unavailableGPS,
+            usingCachedSnapshot: payload.status.usingCachedSnapshot || isSuspiciousPartialDrop,
+            message: isSuspiciousPartialDrop
+              ? 'Partial upstream response detected; preserving last known positions for unmentioned buses.'
+              : payload.status.message,
           };
 
-          if (payload.status.usingCachedSnapshot || payload.status.state === 'degraded') {
+          if (
+            payload.status.usingCachedSnapshot ||
+            payload.status.state === 'degraded' ||
+            isSuspiciousPartialDrop
+          ) {
             setConnectionState('degraded');
           } else {
             lastValidRef.current = {

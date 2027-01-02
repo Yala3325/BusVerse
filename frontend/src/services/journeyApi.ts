@@ -4,10 +4,73 @@ import type {
   JourneySearchResponse,
   NearbyBusItem,
   NearbyStopDetail,
-  StopSummary,
 } from '@/types/transit';
+import {
+  ensureStopsIndexLoaded,
+  searchIndexedStops,
+  type EnrichedStopOption,
+} from '@/utils/stopAutocomplete';
 
 const RECLAIM_TRANSIT_REST = 'https://api.reclaim.city/transit/v1';
+const JOURNEY_CACHE_PREFIX = 'sanchari_journey_cache_v1';
+const JOURNEY_CACHE_TTL_MS = 5 * 60 * 1000;
+const memoryJourneyCache = new Map<string, { data: JourneySearchResponse; storedAtMs: number }>();
+
+function getJourneyCacheKey(
+  fromId: string,
+  toId: string,
+  date: string,
+  includeTransfers: boolean,
+): string {
+  return `${JOURNEY_CACHE_PREFIX}:${fromId.trim().toLowerCase()}:${toId.trim().toLowerCase()}:${date || 'today'}:${includeTransfers ? 'full' : 'direct'}`;
+}
+
+export function getCachedJourneySearch(
+  fromId: string,
+  toId: string,
+  date: string,
+  includeTransfers = true,
+): JourneySearchResponse | null {
+  const key = getJourneyCacheKey(fromId, toId, date, includeTransfers);
+  const mem = memoryJourneyCache.get(key);
+  if (mem && Date.now() - mem.storedAtMs <= JOURNEY_CACHE_TTL_MS) {
+    return mem.data;
+  }
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const raw = window.sessionStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { data?: JourneySearchResponse; storedAtMs?: number };
+        if (parsed?.data && parsed.storedAtMs && Date.now() - parsed.storedAtMs <= JOURNEY_CACHE_TTL_MS) {
+          memoryJourneyCache.set(key, { data: parsed.data, storedAtMs: parsed.storedAtMs });
+          return parsed.data;
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read errors.
+  }
+  return null;
+}
+
+function setCachedJourneySearch(
+  fromId: string,
+  toId: string,
+  date: string,
+  includeTransfers: boolean,
+  data: JourneySearchResponse,
+): void {
+  const key = getJourneyCacheKey(fromId, toId, date, includeTransfers);
+  const entry = { data, storedAtMs: Date.now() };
+  memoryJourneyCache.set(key, entry);
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.setItem(key, JSON.stringify(entry));
+    }
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
 
 async function fetchJsonWithTimeout(
   url: string,
@@ -43,20 +106,30 @@ async function fetchJsonWithTimeout(
   }
 }
 
-export async function searchStops(query: string): Promise<StopSummary[]> {
-  const params = new URLSearchParams({ q: query, limit: '20' });
-  try {
-    const data = await fetchJsonWithTimeout(`${BASE}/api/v1/stops/search?${params.toString()}`, 12000);
-    if (Array.isArray(data)) return data as StopSummary[];
-  } catch {
-    // Fallback to public Reclaim Transit /stops if Render backend is asleep/unavailable
-  }
-
+export async function searchStops(query: string, limit = 10): Promise<EnrichedStopOption[]> {
   const clean = query.trim();
   if (!clean) return [];
+
+  // BUG-07: Fast local GTFS stops index (<15ms once cached, triggers from character 1)
+  const localIndex = await ensureStopsIndexLoaded().catch(() => []);
+  if (localIndex.length > 0) {
+    const localHits = searchIndexedStops(clean, localIndex, limit);
+    if (localHits.length > 0) {
+      return localHits;
+    }
+  }
+
+  const params = new URLSearchParams({ q: clean, limit: String(limit) });
+  try {
+    const data = await fetchJsonWithTimeout(`${BASE}/api/v1/stops/search?${params.toString()}`, 8000);
+    if (Array.isArray(data) && data.length > 0) return data as EnrichedStopOption[];
+  } catch {
+    // Fallback to public Reclaim Transit /stops if backend is asleep/unavailable
+  }
+
   const remote = (await fetchJsonWithTimeout(
-    `${RECLAIM_TRANSIT_REST}/stops?system=apsrtc&q=${encodeURIComponent(clean)}&limit=15`,
-    10000,
+    `${RECLAIM_TRANSIT_REST}/stops?system=apsrtc&q=${encodeURIComponent(clean)}&limit=${limit}`,
+    8000,
   )) as { places?: Array<Record<string, unknown>> };
   const places = Array.isArray(remote?.places) ? remote.places : [];
   return places
@@ -177,10 +250,17 @@ export async function fetchJourneySearch(
   toName?: string,
   journeyDate?: string,
   signal?: AbortSignal,
+  includeTransfers = true,
 ): Promise<JourneySearchResponse> {
+  const cached = getCachedJourneySearch(fromStopId, toStopId, journeyDate ?? '', includeTransfers);
+  if (cached) {
+    return cached;
+  }
+
   const params = new URLSearchParams({
     from_stop: fromStopId,
     to_stop: toStopId,
+    include_transfers: includeTransfers ? 'true' : 'false',
     limit: '20',
   });
   if (fromName) params.set('from_name', fromName);
@@ -188,9 +268,15 @@ export async function fetchJourneySearch(
   if (journeyDate) params.set('journey_date', journeyDate);
 
   try {
-    const data = await fetchJsonWithTimeout(`${BASE}/api/v1/journey/search?${params.toString()}`, 20000, signal);
+    const data = await fetchJsonWithTimeout(
+      `${BASE}/api/v1/journey/search?${params.toString()}`,
+      includeTransfers ? 16000 : 10000,
+      signal,
+    );
     if (data && typeof data === 'object' && Array.isArray((data as JourneySearchResponse).directOptions)) {
-      return data as JourneySearchResponse;
+      const parsed = data as JourneySearchResponse;
+      setCachedJourneySearch(fromStopId, toStopId, journeyDate ?? '', includeTransfers, parsed);
+      return parsed;
     }
   } catch (err) {
     if (signal?.aborted) throw err;
@@ -200,7 +286,7 @@ export async function fetchJourneySearch(
   const fallbackOptions = await fetchJourneyOptions(fromStopId, toStopId, fromName, toName, journeyDate, signal);
   const direct = fallbackOptions.filter((o) => o.kind === 'direct');
   const transfer = fallbackOptions.filter((o) => o.kind === 'transfer');
-  return {
+  const fallbackResp: JourneySearchResponse = {
     journeyDate: journeyDate ?? '',
     searchTimeIst: '',
     calendarReliability: 'single_daily_unconfirmed',
@@ -219,6 +305,58 @@ export async function fetchJourneySearch(
       directTotalCount: direct.length,
     },
   };
+  if (direct.length > 0 || transfer.length > 0) {
+    setCachedJourneySearch(fromStopId, toStopId, journeyDate ?? '', includeTransfers, fallbackResp);
+  }
+  return fallbackResp;
+}
+
+export async function fetchJourneySearchProgressive(
+  fromStopId: string,
+  toStopId: string,
+  fromName: string | undefined,
+  toName: string | undefined,
+  journeyDate: string | undefined,
+  callbacks: {
+    onStage?: (stageLabel: string) => void;
+    onDirectReady?: (partial: JourneySearchResponse) => void;
+  },
+  signal?: AbortSignal,
+): Promise<JourneySearchResponse> {
+  const fullCached = getCachedJourneySearch(fromStopId, toStopId, journeyDate ?? '', true);
+  if (fullCached) {
+    return fullCached;
+  }
+
+  callbacks.onStage?.('Finding direct buses...');
+  const directOnly = await fetchJourneySearch(
+    fromStopId,
+    toStopId,
+    fromName,
+    toName,
+    journeyDate,
+    signal,
+    false,
+  );
+  if (signal?.aborted) {
+    throw new DOMException('Search aborted', 'AbortError');
+  }
+  callbacks.onDirectReady?.(directOnly);
+
+  if (directOnly.transferOptions.length > 0) {
+    return directOnly;
+  }
+
+  callbacks.onStage?.('Finding connecting journeys...');
+  return fetchJourneySearch(
+    fromStopId,
+    toStopId,
+    fromName,
+    toName,
+    journeyDate,
+    signal,
+    true,
+  );
 }
 
 export async function fetchJourneyOptions(

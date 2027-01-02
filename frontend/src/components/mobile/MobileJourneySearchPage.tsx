@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CountrysideHero } from '@/components/CountrysideHero';
+import { StopAutocomplete } from '@/components/StopAutocomplete';
 import {
   getAsiaKolkataTodayIso,
   getAsiaKolkataTomorrowIso,
@@ -28,6 +29,7 @@ import type {
   StopSummary,
   VehicleObservation,
 } from '@/types/transit';
+import { ensureStopsIndexLoaded, type EnrichedStopOption } from '@/utils/stopAutocomplete';
 import type { LiveStatistics } from '@/utils/vehicleStats';
 import { t } from '@/utils/i18n';
 
@@ -134,8 +136,10 @@ export function MobileJourneySearchPage({
   const todayIso = getAsiaKolkataTodayIso();
   const tomorrowIso = getAsiaKolkataTomorrowIso();
 
-  const [fromOptions, setFromOptions] = useState<StopSummary[]>([]);
-  const [toOptions, setToOptions] = useState<StopSummary[]>([]);
+  const [fromOptions, setFromOptions] = useState<EnrichedStopOption[]>([]);
+  const [toOptions, setToOptions] = useState<EnrichedStopOption[]>([]);
+  const [fromLoading, setFromLoading] = useState(false);
+  const [toLoading, setToLoading] = useState(false);
   const [fromFocused, setFromFocused] = useState(false);
   const [toFocused, setToFocused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -148,48 +152,62 @@ export function MobileJourneySearchPage({
     draft.fromQuery.trim().toLowerCase() === draft.toQuery.trim().toLowerCase();
 
   useEffect(() => {
+    void ensureStopsIndexLoaded();
+  }, []);
+
+  useEffect(() => {
     const q = draft.fromQuery.trim();
-    if (!fromFocused || q.length < 2) {
+    if (!fromFocused || q.length < 1 || draft.fromStop?.stopName === q) {
       setFromOptions([]);
+      setFromLoading(false);
       return;
     }
     let cancelled = false;
+    setFromLoading(true);
     const timer = window.setTimeout(() => {
-      void searchStops(q)
+      void searchStops(q, 10)
         .then((res) => {
           if (!cancelled) setFromOptions(res);
         })
         .catch(() => {
           if (!cancelled) setFromOptions([]);
+        })
+        .finally(() => {
+          if (!cancelled) setFromLoading(false);
         });
-    }, 180);
+    }, 60);
     return () => {
       window.clearTimeout(timer);
       cancelled = true;
     };
-  }, [draft.fromQuery, fromFocused]);
+  }, [draft.fromQuery, fromFocused, draft.fromStop?.stopName]);
 
   useEffect(() => {
     const q = draft.toQuery.trim();
-    if (!toFocused || q.length < 2) {
+    if (!toFocused || q.length < 1 || draft.toStop?.stopName === q) {
       setToOptions([]);
+      setToLoading(false);
       return;
     }
     let cancelled = false;
+    setToLoading(true);
     const timer = window.setTimeout(() => {
-      void searchStops(q)
+      void searchStops(q, 10)
         .then((res) => {
           if (!cancelled) setToOptions(res);
         })
         .catch(() => {
           if (!cancelled) setToOptions([]);
+        })
+        .finally(() => {
+          if (!cancelled) setToLoading(false);
         });
-    }, 180);
+    }, 60);
     return () => {
       window.clearTimeout(timer);
       cancelled = true;
     };
-  }, [draft.toQuery, toFocused]);
+  }, [draft.toQuery, toFocused, draft.toStop?.stopName]);
 
   const handleUseCurrentLocation = () => {
     if (!('geolocation' in navigator)) {
@@ -295,9 +313,6 @@ export function MobileJourneySearchPage({
   const canSearch = Boolean(draft.fromQuery.trim() && draft.toQuery.trim() && !isSameOriginAndDest);
   const activeDate = draft.journeyDate || todayIso;
 
-  const fromShowRecent = fromFocused && draft.fromQuery.trim().length < 2 && recentStops.length > 0;
-  const toShowRecent = toFocused && draft.toQuery.trim().length < 2 && recentStops.length > 0;
-
   return (
     <div className="min-h-[calc(100dvh-60px)] w-full bg-[#FFF9F0] pb-12 text-[#360B19]">
       {/* Andhra Pradesh Countryside Hero */}
@@ -344,61 +359,49 @@ export function MobileJourneySearchPage({
                       </span>
                     </button>
                   </div>
-                  <input
+                  <StopAutocomplete
                     id="mob-from-input"
-                    type="text"
-                    autoComplete="off"
+                    language={language}
                     value={draft.fromQuery}
-                    onFocus={() => setFromFocused(true)}
-                    onBlur={() => window.setTimeout(() => setFromFocused(false), 180)}
-                    onChange={(e) => {
+                    placeholder={language === 'te' ? 'ఉదా. కడప' : 'e.g. Kadapa'}
+                    options={fromOptions}
+                    recentStops={recentStops}
+                    isLoading={fromLoading}
+                    isOpen={fromFocused}
+                    onFocusOpen={() => {
+                      void ensureStopsIndexLoaded();
+                      setFromFocused(true);
+                    }}
+                    onBlurClose={() => setFromFocused(false)}
+                    onChangeValue={(val) => {
                       setFromFocused(true);
                       setValidationError(null);
                       onUpdateDraft({
                         ...draft,
-                        fromQuery: e.target.value,
+                        fromQuery: val,
                         fromStop: null,
                       });
                     }}
-                    placeholder={language === 'te' ? 'ఉదా. కడప' : 'e.g. Kadapa'}
-                    className="mt-0.5 w-full min-w-0 bg-transparent text-[clamp(17px,4.5vw,21px)] font-bold text-[#360B19] placeholder:font-normal placeholder:text-[#65564F]/60 focus:outline-none"
+                    onClear={() => {
+                      setFromFocused(true);
+                      setValidationError(null);
+                      setFromOptions([]);
+                      onUpdateDraft({ ...draft, fromQuery: '', fromStop: null });
+                    }}
+                    onSelectStop={(stop) => {
+                      setFromFocused(false);
+                      setFromOptions([]);
+                      setValidationError(null);
+                      onUpdateDraft({
+                        ...draft,
+                        fromQuery: stop.stopName,
+                        fromStop: stop,
+                      });
+                    }}
+                    inputClassName="mt-0.5 w-full min-w-0 bg-transparent pr-7 text-[clamp(17px,4.5vw,21px)] font-bold text-[#360B19] placeholder:font-normal placeholder:text-[#65564F]/60 focus:outline-none"
                   />
                 </div>
               </div>
-
-              {(fromOptions.length > 0 || fromShowRecent) && (
-                <ul className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 max-h-52 overflow-y-auto divide-y divide-[#E9DAC8] rounded-[14px] border border-[#E9DAC8] bg-[#FFFAF3] shadow-lg">
-                  {fromShowRecent && (
-                    <li className="bg-[#FFF9F0] px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#65564F]">
-                      {language === 'te' ? 'ఇటీవలి స్టాప్‌లు' : 'Recent stops'}
-                    </li>
-                  )}
-                  {(fromOptions.length > 0 ? fromOptions : recentStops).map((stop) => (
-                    <li key={stop.stopId}>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          setFromFocused(false);
-                          setFromOptions([]);
-                          setValidationError(null);
-                          onUpdateDraft({
-                            ...draft,
-                            fromQuery: stop.stopName,
-                            fromStop: stop,
-                          });
-                        }}
-                        className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-sm hover:bg-[#FCE1D6]/50"
-                      >
-                        <span className="font-semibold text-[#360B19]">{stop.stopName}</span>
-                        <span className="shrink-0 text-[11px] text-[#65564F]">
-                          {t(language, 'busStopLabel')}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
             </div>
 
             {/* Circular Orange Swap Button with Dedicated Right Gutter */}
@@ -440,61 +443,49 @@ export function MobileJourneySearchPage({
                   >
                     {t(language, 'toStopLabel')}
                   </label>
-                  <input
+                  <StopAutocomplete
                     id="mob-to-input"
-                    type="text"
-                    autoComplete="off"
+                    language={language}
                     value={draft.toQuery}
-                    onFocus={() => setToFocused(true)}
-                    onBlur={() => window.setTimeout(() => setToFocused(false), 180)}
-                    onChange={(e) => {
+                    placeholder={language === 'te' ? 'ఉదా. కళ్యాణదుర్గం' : 'e.g. Kalyandurgam'}
+                    options={toOptions}
+                    recentStops={recentStops}
+                    isLoading={toLoading}
+                    isOpen={toFocused}
+                    onFocusOpen={() => {
+                      void ensureStopsIndexLoaded();
+                      setToFocused(true);
+                    }}
+                    onBlurClose={() => setToFocused(false)}
+                    onChangeValue={(val) => {
                       setToFocused(true);
                       setValidationError(null);
                       onUpdateDraft({
                         ...draft,
-                        toQuery: e.target.value,
+                        toQuery: val,
                         toStop: null,
                       });
                     }}
-                    placeholder={language === 'te' ? 'ఉదా. కళ్యాణదుర్గం' : 'e.g. Kalyandurgam'}
-                    className="mt-0.5 w-full min-w-0 bg-transparent text-[clamp(17px,4.5vw,21px)] font-bold text-[#360B19] placeholder:font-normal placeholder:text-[#65564F]/60 focus:outline-none"
+                    onClear={() => {
+                      setToFocused(true);
+                      setValidationError(null);
+                      setToOptions([]);
+                      onUpdateDraft({ ...draft, toQuery: '', toStop: null });
+                    }}
+                    onSelectStop={(stop) => {
+                      setToFocused(false);
+                      setToOptions([]);
+                      setValidationError(null);
+                      onUpdateDraft({
+                        ...draft,
+                        toQuery: stop.stopName,
+                        toStop: stop,
+                      });
+                    }}
+                    inputClassName="mt-0.5 w-full min-w-0 bg-transparent pr-7 text-[clamp(17px,4.5vw,21px)] font-bold text-[#360B19] placeholder:font-normal placeholder:text-[#65564F]/60 focus:outline-none"
                   />
                 </div>
               </div>
-
-              {(toOptions.length > 0 || toShowRecent) && (
-                <ul className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 max-h-52 overflow-y-auto divide-y divide-[#E9DAC8] rounded-[14px] border border-[#E9DAC8] bg-[#FFFAF3] shadow-lg">
-                  {toShowRecent && (
-                    <li className="bg-[#FFF9F0] px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#65564F]">
-                      {language === 'te' ? 'ఇటీవలి స్టాప్‌లు' : 'Recent stops'}
-                    </li>
-                  )}
-                  {(toOptions.length > 0 ? toOptions : recentStops).map((stop) => (
-                    <li key={stop.stopId}>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          setToFocused(false);
-                          setToOptions([]);
-                          setValidationError(null);
-                          onUpdateDraft({
-                            ...draft,
-                            toQuery: stop.stopName,
-                            toStop: stop,
-                          });
-                        }}
-                        className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-sm hover:bg-[#FCE1D6]/50"
-                      >
-                        <span className="font-semibold text-[#360B19]">{stop.stopName}</span>
-                        <span className="shrink-0 text-[11px] text-[#65564F]">
-                          {t(language, 'busStopLabel')}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
             </div>
           </div>
 

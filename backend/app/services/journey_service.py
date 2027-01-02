@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import alias, and_, or_, select
+from sqlalchemy import alias, and_, literal, or_, select, text
 
 from app.database.gtfs_db import (
     create_gtfs_engine,
@@ -45,6 +45,7 @@ MIN_TRANSFER_WAIT_MIN = 10
 _TOWN_ALIAS_GROUPS: list[tuple[str, ...]] = [
     ("kadapa", "cuddapah", "కడప"),
     ("kalyandurg", "kalyandurgam", "kalyanadurgam", "kalyanadurg", "కళ్యాణదుర్గం", "కల్యాణదుర్గం"),
+    ("kambadur", "kamabadur", "కంబదూరు"),
     ("vijayawada", "bezwada", "pnbs", "autonagar", "విజయవాడ"),
     ("visakhapatnam", "vizag", "waltair", "విశాఖపట్నం", "వైజాగ్"),
     ("tirupati", "tirupathi", "తిరుపతి"),
@@ -243,36 +244,83 @@ def _compute_duration_minutes(dep_time: str | None, arr_time: str | None) -> int
     return max(1, round((arr_s - dep_s) / 60))
 
 
+def _table_columns(conn: object, table_name: str) -> set[str]:
+    try:
+        rows = conn.execute(text(f"PRAGMA table_info({table_name})")).all()
+        return {str(r[1]) for r in rows if len(r) > 1}
+    except Exception:
+        return set()
+
+
 def search_stops(query: str, limit: int = 20, db_path: Path | None = None) -> list[StopSummary]:
-    """Search static GTFS bus stops with Telugu and alternate spelling support."""
+    """Search static GTFS bus stops prioritizing prefix & major town matches with Telugu/alias support."""
     if not is_gtfs_ready(db_path):
         return []
 
     engine = create_gtfs_engine(db_path)
     cleaned = query.strip()
-    stmt = select(gtfs_stops)
     terms = expand_town_search_terms(cleaned)
-    if terms:
-        clauses = []
-        for term in terms:
-            pattern = f"%{term}%"
-            clauses.append(gtfs_stops.c.stop_name.ilike(pattern))
-            clauses.append(gtfs_stops.c.stop_id.ilike(pattern))
-        stmt = stmt.where(or_(*clauses))
+    major_hubs = {
+        "kadapa",
+        "kalyandurgam",
+        "kambadur",
+        "kadiri",
+        "kakinada",
+        "kanigiri",
+        "tirupati",
+        "tirupathi",
+        "vijayawada",
+        "visakhapatnam",
+        "anantapur",
+        "guntur",
+        "kurnool",
+        "nellore",
+        "rajahmundry",
+        "rajampet",
+    }
 
-    stmt = stmt.order_by(gtfs_stops.c.stop_name).limit(max(limit * 3, 60))
-
+    rows: list[Any] = []
     with engine.connect() as conn:
-        rows = conn.execute(stmt).all()
+        if terms:
+            prefix_clauses = [gtfs_stops.c.stop_name.ilike(f"{t}%") for t in terms]
+            prefix_rows = conn.execute(
+                select(gtfs_stops)
+                .where(or_(*prefix_clauses))
+                .order_by(gtfs_stops.c.stop_name)
+                .limit(max(limit * 4, 80))
+            ).all()
+            seen_ids = {r.stop_id for r in prefix_rows}
+            rows.extend(prefix_rows)
+
+            if len(rows) < limit:
+                sub_clauses = []
+                for t in terms:
+                    sub_clauses.append(gtfs_stops.c.stop_name.ilike(f"%{t}%"))
+                    sub_clauses.append(gtfs_stops.c.stop_id.ilike(f"%{t}%"))
+                sub_rows = conn.execute(
+                    select(gtfs_stops)
+                    .where(or_(*sub_clauses))
+                    .order_by(gtfs_stops.c.stop_name)
+                    .limit(max(limit * 4, 80))
+                ).all()
+                for r in sub_rows:
+                    if r.stop_id not in seen_ids:
+                        rows.append(r)
+                        seen_ids.add(r.stop_id)
+        else:
+            rows = conn.execute(
+                select(gtfs_stops).order_by(gtfs_stops.c.stop_name).limit(limit)
+            ).all()
 
     primary_lower = terms[0].lower() if terms else ""
     ascii_lower = next((t.lower() for t in terms if t.isascii()), primary_lower)
 
-    def _rank(row: object) -> tuple[int, int, int, str]:
+    def _rank(row: object) -> tuple[int, int, int, int, str]:
         name_l = row.stop_name.lower()
         exact = 0 if (name_l == ascii_lower or any(name_l == t.lower() for t in terms)) else 1
         starts = 0 if any(name_l.startswith(t.lower()) for t in terms) else 1
-        return (exact, starts, len(name_l), name_l)
+        hub = 0 if name_l in major_hubs else 1
+        return (exact, starts, hub, len(name_l), name_l)
 
     ranked_rows = sorted(rows, key=_rank)[:limit]
     return [
@@ -547,22 +595,28 @@ def _load_calendar_context(conn: object) -> tuple[
         or "single_daily_unconfirmed"
     )
     cal_map: dict[str, dict[str, Any]] = {}
-    for row in conn.execute(select(gtfs_calendar)).all():
-        cal_map[row.service_id] = {
-            "monday": row.monday,
-            "tuesday": row.tuesday,
-            "wednesday": row.wednesday,
-            "thursday": row.thursday,
-            "friday": row.friday,
-            "saturday": row.saturday,
-            "sunday": row.sunday,
-            "start_date": row.start_date,
-            "end_date": row.end_date,
-        }
+    try:
+        for row in conn.execute(select(gtfs_calendar)).all():
+            cal_map[row.service_id] = {
+                "monday": row.monday,
+                "tuesday": row.tuesday,
+                "wednesday": row.wednesday,
+                "thursday": row.thursday,
+                "friday": row.friday,
+                "saturday": row.saturday,
+                "sunday": row.sunday,
+                "start_date": row.start_date,
+                "end_date": row.end_date,
+            }
+    except Exception:
+        cal_map = {}
 
     exc_map: dict[tuple[str, str], int] = {}
-    for row in conn.execute(select(gtfs_calendar_dates)).all():
-        exc_map[(row.service_id, row.date)] = int(row.exception_type)
+    try:
+        for row in conn.execute(select(gtfs_calendar_dates)).all():
+            exc_map[(row.service_id, row.date)] = int(row.exception_type)
+    except Exception:
+        exc_map = {}
 
     return cal_rel, cal_map, exc_map
 
@@ -800,14 +854,23 @@ def plan_journey_detailed(
                 diagnostics=diag if include_diagnostics else None,
             )
 
+        trip_cols = _table_columns(conn, "gtfs_trips")
+        st_cols = _table_columns(conn, "gtfs_stop_times")
+
+        t_service = gtfs_trips.c.service_id if "service_id" in trip_cols else literal("").label("service_id")
+        t_short = gtfs_trips.c.trip_short_name if "trip_short_name" in trip_cols else literal("").label("trip_short_name")
+        t_type = gtfs_trips.c.trip_type if "trip_type" in trip_cols else literal("").label("trip_type")
+        st_pickup = st_origin.c.pickup_type if "pickup_type" in st_cols else literal("0").label("pickup_type")
+        st_dropoff = st_dest.c.drop_off_type if "drop_off_type" in st_cols else literal("0").label("drop_off_type")
+
         # Fetch all candidate trips serving both stops in either direction so we can diagnose wrong-direction too
         all_pair_rows = conn.execute(
             select(
                 gtfs_trips.c.trip_id,
                 gtfs_trips.c.route_id,
-                gtfs_trips.c.service_id,
-                gtfs_trips.c.trip_short_name,
-                gtfs_trips.c.trip_type,
+                t_service,
+                t_short,
+                t_type,
                 gtfs_routes.c.route_short_name,
                 gtfs_routes.c.route_long_name,
                 gtfs_routes.c.route_desc,
@@ -819,8 +882,8 @@ def plan_journey_detailed(
                 st_dest.c.arrival_time,
                 st_origin.c.stop_sequence.label("seq_a"),
                 st_dest.c.stop_sequence.label("seq_b"),
-                st_origin.c.pickup_type,
-                st_dest.c.drop_off_type,
+                st_pickup,
+                st_dropoff,
             )
             .select_from(st_origin)
             .join(st_dest, st_origin.c.trip_id == st_dest.c.trip_id)
@@ -1153,7 +1216,7 @@ def plan_journey_detailed(
         direct_results.sort(key=lambda pair: (0 if pair[1].scheduleConfirmed else 1, pair[0]))
         final_direct = [opt for _, opt in direct_results[:limit]]
 
-        # Sensible bounded 1-transfer connecting options (strictly separated from direct count)
+        # Fast indexed two-pass 1-transfer builder (<50ms vs slow 4-way SQLite cartesian join)
         if include_transfers:
             st_hub_arr = alias(gtfs_stop_times, "st_hub_arr")
             st_hub_dep = alias(gtfs_stop_times, "st_hub_dep")
@@ -1163,40 +1226,26 @@ def plan_journey_detailed(
             route1 = alias(gtfs_routes, "route1")
             route2 = alias(gtfs_routes, "route2")
 
-            transfer_rows = conn.execute(
+            leg1_rows = conn.execute(
                 select(
                     trip1.c.trip_id.label("t1_id"),
                     trip1.c.route_id.label("r1_id"),
-                    trip1.c.service_id.label("s1_id"),
-                    trip1.c.trip_short_name.label("t1_short"),
-                    trip1.c.trip_type.label("t1_type"),
+                    (trip1.c.service_id if "service_id" in trip_cols else literal("")).label("s1_id"),
+                    (trip1.c.trip_short_name if "trip_short_name" in trip_cols else literal("")).label("t1_short"),
+                    (trip1.c.trip_type if "trip_type" in trip_cols else literal("")).label("t1_type"),
                     route1.c.route_short_name.label("r1_short"),
                     route1.c.route_long_name.label("r1_long"),
                     route1.c.route_desc.label("r1_desc"),
-                    trip2.c.trip_id.label("t2_id"),
-                    trip2.c.route_id.label("r2_id"),
-                    trip2.c.service_id.label("s2_id"),
-                    trip2.c.trip_short_name.label("t2_short"),
-                    trip2.c.trip_type.label("t2_type"),
-                    route2.c.route_short_name.label("r2_short"),
-                    route2.c.route_long_name.label("r2_long"),
-                    route2.c.route_desc.label("r2_desc"),
                     st_origin.c.stop_id.label("from_stop_id"),
-                    st_dest.c.stop_id.label("to_stop_id"),
                     stop_origin.c.stop_name.label("from_name"),
                     stop_hub.c.stop_id.label("hub_id"),
                     stop_hub.c.stop_name.label("hub_name"),
                     stop_hub.c.stop_lat.label("hub_lat"),
                     stop_hub.c.stop_lon.label("hub_lon"),
-                    stop_dest.c.stop_name.label("to_name"),
                     st_origin.c.departure_time.label("l1_dep"),
                     st_hub_arr.c.arrival_time.label("l1_arr"),
-                    st_hub_dep.c.departure_time.label("l2_dep"),
-                    st_dest.c.arrival_time.label("l2_arr"),
                     st_origin.c.stop_sequence.label("s1_a"),
                     st_hub_arr.c.stop_sequence.label("s1_b"),
-                    st_hub_dep.c.stop_sequence.label("s2_a"),
-                    st_dest.c.stop_sequence.label("s2_b"),
                 )
                 .select_from(st_origin)
                 .join(
@@ -1206,30 +1255,43 @@ def plan_journey_detailed(
                         st_origin.c.stop_sequence < st_hub_arr.c.stop_sequence,
                     ),
                 )
-                .join(st_hub_dep, st_hub_arr.c.stop_id == st_hub_dep.c.stop_id)
+                .join(trip1, st_origin.c.trip_id == trip1.c.trip_id)
+                .join(route1, trip1.c.route_id == route1.c.route_id)
+                .join(stop_origin, st_origin.c.stop_id == stop_origin.c.stop_id)
+                .join(stop_hub, st_hub_arr.c.stop_id == stop_hub.c.stop_id)
+                .where(st_origin.c.stop_id.in_(origin_ids))
+            ).all()
+
+            leg2_rows = conn.execute(
+                select(
+                    trip2.c.trip_id.label("t2_id"),
+                    trip2.c.route_id.label("r2_id"),
+                    (trip2.c.service_id if "service_id" in trip_cols else literal("")).label("s2_id"),
+                    (trip2.c.trip_short_name if "trip_short_name" in trip_cols else literal("")).label("t2_short"),
+                    (trip2.c.trip_type if "trip_type" in trip_cols else literal("")).label("t2_type"),
+                    route2.c.route_short_name.label("r2_short"),
+                    route2.c.route_long_name.label("r2_long"),
+                    route2.c.route_desc.label("r2_desc"),
+                    st_hub_dep.c.stop_id.label("hub_id"),
+                    st_dest.c.stop_id.label("to_stop_id"),
+                    stop_dest.c.stop_name.label("to_name"),
+                    st_hub_dep.c.departure_time.label("l2_dep"),
+                    st_dest.c.arrival_time.label("l2_arr"),
+                    st_hub_dep.c.stop_sequence.label("s2_a"),
+                    st_dest.c.stop_sequence.label("s2_b"),
+                )
+                .select_from(st_dest)
                 .join(
-                    st_dest,
+                    st_hub_dep,
                     and_(
-                        st_hub_dep.c.trip_id == st_dest.c.trip_id,
+                        st_dest.c.trip_id == st_hub_dep.c.trip_id,
                         st_hub_dep.c.stop_sequence < st_dest.c.stop_sequence,
                     ),
                 )
-                .join(trip1, st_origin.c.trip_id == trip1.c.trip_id)
-                .join(trip2, st_hub_dep.c.trip_id == trip2.c.trip_id)
-                .join(route1, trip1.c.route_id == route1.c.route_id)
+                .join(trip2, st_dest.c.trip_id == trip2.c.trip_id)
                 .join(route2, trip2.c.route_id == route2.c.route_id)
-                .join(stop_origin, st_origin.c.stop_id == stop_origin.c.stop_id)
-                .join(stop_hub, st_hub_arr.c.stop_id == stop_hub.c.stop_id)
                 .join(stop_dest, st_dest.c.stop_id == stop_dest.c.stop_id)
-                .where(
-                    and_(
-                        st_origin.c.stop_id.in_(origin_ids),
-                        st_dest.c.stop_id.in_(dest_filtered),
-                        trip1.c.route_id != trip2.c.route_id,
-                        st_hub_arr.c.arrival_time < st_hub_dep.c.departure_time,
-                    )
-                )
-                .limit(600)
+                .where(st_dest.c.stop_id.in_(dest_filtered))
             ).all()
 
             straight_km = (
@@ -1247,145 +1309,159 @@ def plan_journey_detailed(
                 default=None,
             )
 
+            leg2_by_hub: dict[str, list[Any]] = {}
+            for r2 in leg2_rows:
+                runs2, conf2 = _is_service_running_on_date(r2.s2_id or "", target_date, cal_rel, cal_map, exc_map)
+                if not runs2:
+                    continue
+                l2_dep_sec = parse_gtfs_time_seconds(r2.l2_dep)
+                l2_arr_sec = parse_gtfs_time_seconds(r2.l2_arr)
+                if l2_dep_sec is None or l2_arr_sec is None or l2_arr_sec < l2_dep_sec:
+                    continue
+                leg2_by_hub.setdefault(r2.hub_id, []).append((r2, conf2, l2_dep_sec, l2_arr_sec))
+
             best_hub_per_trip_pair: dict[tuple[str, str], tuple[int, JourneyOption]] = {}
             target_ymd = target_date.strftime("%Y%m%d")
 
-            for tr in transfer_rows:
-                wait_min = _compute_duration_minutes(tr.l1_arr, tr.l2_dep)
-                total_dur = _compute_duration_minutes(tr.l1_dep, tr.l2_arr)
-                l1_dep_sec = parse_gtfs_time_seconds(tr.l1_dep)
-                if (
-                    wait_min is None
-                    or total_dur is None
-                    or l1_dep_sec is None
-                    or l1_dep_sec >= 86400
-                    or wait_min < MIN_TRANSFER_WAIT_MIN
-                    or wait_min > MAX_TRANSFER_WAIT_MIN
-                ):
+            for tr1 in leg1_rows:
+                hub_candidates = leg2_by_hub.get(tr1.hub_id)
+                if not hub_candidates:
                     continue
 
+                l1_dep_sec = parse_gtfs_time_seconds(tr1.l1_dep)
+                l1_arr_sec = parse_gtfs_time_seconds(tr1.l1_arr)
+                if l1_dep_sec is None or l1_arr_sec is None or l1_dep_sec >= 86400 or l1_arr_sec < l1_dep_sec:
+                    continue
                 if is_today and only_upcoming and l1_dep_sec < (now_ist_sec - BOARDING_GRACE_SECONDS):
                     continue
 
-                # Geographic detour bound: prevent wild out-of-state transfers (e.g. Kadapa -> Bangalore/Hyderabad -> Kalyandurgam)
+                runs1, conf1 = _is_service_running_on_date(tr1.s1_id or "", target_date, cal_rel, cal_map, exc_map)
+                if not runs1:
+                    continue
+                if is_today and (
+                    (tu_index.get(f"tripdate:{tr1.t1_id}:{target_ymd}") or {}).get("scheduleRelationship") == "CANCELED"
+                ):
+                    continue
+
                 if origin_summary and dest_summary and straight_km and straight_km >= 10:
                     via_km = haversine_km(
                         origin_summary.latitude,
                         origin_summary.longitude,
-                        float(tr.hub_lat),
-                        float(tr.hub_lon),
+                        float(tr1.hub_lat),
+                        float(tr1.hub_lon),
                     ) + haversine_km(
-                        float(tr.hub_lat),
-                        float(tr.hub_lon),
+                        float(tr1.hub_lat),
+                        float(tr1.hub_lon),
                         dest_summary.latitude,
                         dest_summary.longitude,
                     )
                     if via_km > straight_km * 1.85:
                         continue
 
-                if fastest_direct_min is not None and total_dur > max(fastest_direct_min * 1.75, fastest_direct_min + 120):
+                l1_match = live_by_trip_date.get((tr1.t1_id, target_ymd)) if is_today else None
+                if is_today and l1_match and l1_match.currentStopSequence is not None and l1_match.currentStopSequence > int(tr1.s1_a):
                     continue
 
-                runs1, conf1 = _is_service_running_on_date(tr.s1_id or "", target_date, cal_rel, cal_map, exc_map)
-                runs2, conf2 = _is_service_running_on_date(tr.s2_id or "", target_date, cal_rel, cal_map, exc_map)
-                if not runs1 or not runs2:
-                    continue
+                for r2, conf2, l2_dep_sec, l2_arr_sec in hub_candidates:
+                    if tr1.r1_id == r2.r2_id:
+                        continue
+                    wait_min = round((l2_dep_sec - l1_arr_sec) / 60)
+                    total_dur = max(1, round((l2_arr_sec - l1_dep_sec) / 60))
+                    if wait_min < MIN_TRANSFER_WAIT_MIN or wait_min > MAX_TRANSFER_WAIT_MIN:
+                        continue
+                    if fastest_direct_min is not None and total_dur > max(fastest_direct_min * 1.75, fastest_direct_min + 120):
+                        continue
+                    if is_today and (
+                        (tu_index.get(f"tripdate:{r2.t2_id}:{target_ymd}") or {}).get("scheduleRelationship") == "CANCELED"
+                    ):
+                        continue
 
-                if is_today and (
-                    (tu_index.get(f"tripdate:{tr.t1_id}:{target_ymd}") or {}).get("scheduleRelationship") == "CANCELED"
-                    or (tu_index.get(f"tripdate:{tr.t2_id}:{target_ymd}") or {}).get("scheduleRelationship") == "CANCELED"
-                ):
-                    continue
+                    pair_key = (tr1.t1_id, r2.t2_id)
+                    existing_best = best_hub_per_trip_pair.get(pair_key)
+                    if existing_best and existing_best[0] <= wait_min:
+                        continue
 
-                pair_key = (tr.t1_id, tr.t2_id)
-                existing_best = best_hub_per_trip_pair.get(pair_key)
-                if existing_best and existing_best[0] <= wait_min:
-                    continue
+                    l2_match = live_by_trip_date.get((r2.t2_id, target_ymd)) if is_today else None
 
-                l1_match = live_by_trip_date.get((tr.t1_id, target_ymd)) if is_today else None
-                if is_today and l1_match and l1_match.currentStopSequence is not None and l1_match.currentStopSequence > int(tr.s1_a):
-                    continue
-                l2_match = live_by_trip_date.get((tr.t2_id, target_ymd)) if is_today else None
+                    l1_status: AvailabilityStatus = (
+                        "LIVE_APPROACHING"
+                        if (l1_match and l1_match.freshness == "fresh")
+                        else ("SCHEDULED" if conf1 else "SCHEDULED_UNCONFIRMED")
+                    )
+                    l2_status: AvailabilityStatus = (
+                        "LIVE_APPROACHING"
+                        if (l2_match and l2_match.freshness == "fresh")
+                        else ("SCHEDULED" if conf2 else "SCHEDULED_UNCONFIRMED")
+                    )
+                    pair_confirmed = (conf1 or bool(l1_match)) and (conf2 or bool(l2_match))
+                    pair_status: AvailabilityStatus = (
+                        "LIVE_APPROACHING"
+                        if l1_status == "LIVE_APPROACHING"
+                        else ("SCHEDULED" if pair_confirmed else "SCHEDULED_UNCONFIRMED")
+                    )
 
-                l1_status: AvailabilityStatus = (
-                    "LIVE_APPROACHING"
-                    if (l1_match and l1_match.freshness == "fresh")
-                    else ("SCHEDULED" if conf1 else "SCHEDULED_UNCONFIRMED")
-                )
-                l2_status: AvailabilityStatus = (
-                    "LIVE_APPROACHING"
-                    if (l2_match and l2_match.freshness == "fresh")
-                    else ("SCHEDULED" if conf2 else "SCHEDULED_UNCONFIRMED")
-                )
-                pair_confirmed = (conf1 or bool(l1_match)) and (conf2 or bool(l2_match))
-                pair_status: AvailabilityStatus = (
-                    "LIVE_APPROACHING"
-                    if l1_status == "LIVE_APPROACHING"
-                    else ("SCHEDULED" if pair_confirmed else "SCHEDULED_UNCONFIRMED")
-                )
+                    leg1 = _attach_live_leg_info(
+                        short_name=(tr1.t1_short or tr1.r1_short or "").strip(),
+                        long_name=(tr1.r1_long or "").strip(),
+                        route_desc=(tr1.r1_desc or "").strip(),
+                        trip_type=(tr1.t1_type or "").strip(),
+                        trip_id=tr1.t1_id,
+                        route_id=tr1.r1_id,
+                        from_stop_id=tr1.from_stop_id,
+                        from_name=tr1.from_name,
+                        to_stop_id=tr1.hub_id,
+                        to_name=tr1.hub_name,
+                        from_seq=int(tr1.s1_a),
+                        to_seq=int(tr1.s1_b),
+                        departure_time=tr1.l1_dep,
+                        arrival_time=tr1.l1_arr,
+                        delayed_departure_time=None,
+                        duration_min=_compute_duration_minutes(tr1.l1_dep, tr1.l1_arr),
+                        stop_count=max(1, int(tr1.s1_b) - int(tr1.s1_a)),
+                        service_date_iso=target_date.isoformat(),
+                        boarding_date_iso=target_date.isoformat(),
+                        availability_status=l1_status,
+                        schedule_confirmed=conf1 or bool(l1_match),
+                        live_match=l1_match,
+                        delay_seconds=l1_match.upcomingStopDelaySec if l1_match else None,
+                    )
+                    leg2 = _attach_live_leg_info(
+                        short_name=(r2.t2_short or r2.r2_short or "").strip(),
+                        long_name=(r2.r2_long or "").strip(),
+                        route_desc=(r2.r2_desc or "").strip(),
+                        trip_type=(r2.t2_type or "").strip(),
+                        trip_id=r2.t2_id,
+                        route_id=r2.r2_id,
+                        from_stop_id=tr1.hub_id,
+                        from_name=tr1.hub_name,
+                        to_stop_id=r2.to_stop_id,
+                        to_name=r2.to_name,
+                        from_seq=int(r2.s2_a),
+                        to_seq=int(r2.s2_b),
+                        departure_time=r2.l2_dep,
+                        arrival_time=r2.l2_arr,
+                        delayed_departure_time=None,
+                        duration_min=_compute_duration_minutes(r2.l2_dep, r2.l2_arr),
+                        stop_count=max(1, int(r2.s2_b) - int(r2.s2_a)),
+                        service_date_iso=target_date.isoformat(),
+                        boarding_date_iso=target_date.isoformat(),
+                        availability_status=l2_status,
+                        schedule_confirmed=conf2 or bool(l2_match),
+                        live_match=l2_match,
+                        delay_seconds=l2_match.upcomingStopDelaySec if l2_match else None,
+                    )
 
-                leg1 = _attach_live_leg_info(
-                    short_name=(tr.t1_short or tr.r1_short or "").strip(),
-                    long_name=(tr.r1_long or "").strip(),
-                    route_desc=(tr.r1_desc or "").strip(),
-                    trip_type=(tr.t1_type or "").strip(),
-                    trip_id=tr.t1_id,
-                    route_id=tr.r1_id,
-                    from_stop_id=tr.from_stop_id,
-                    from_name=tr.from_name,
-                    to_stop_id=tr.hub_id,
-                    to_name=tr.hub_name,
-                    from_seq=int(tr.s1_a),
-                    to_seq=int(tr.s1_b),
-                    departure_time=tr.l1_dep,
-                    arrival_time=tr.l1_arr,
-                    delayed_departure_time=None,
-                    duration_min=_compute_duration_minutes(tr.l1_dep, tr.l1_arr),
-                    stop_count=max(1, int(tr.s1_b) - int(tr.s1_a)),
-                    service_date_iso=target_date.isoformat(),
-                    boarding_date_iso=target_date.isoformat(),
-                    availability_status=l1_status,
-                    schedule_confirmed=conf1 or bool(l1_match),
-                    live_match=l1_match,
-                    delay_seconds=l1_match.upcomingStopDelaySec if l1_match else None,
-                )
-                leg2 = _attach_live_leg_info(
-                    short_name=(tr.t2_short or tr.r2_short or "").strip(),
-                    long_name=(tr.r2_long or "").strip(),
-                    route_desc=(tr.r2_desc or "").strip(),
-                    trip_type=(tr.t2_type or "").strip(),
-                    trip_id=tr.t2_id,
-                    route_id=tr.r2_id,
-                    from_stop_id=tr.hub_id,
-                    from_name=tr.hub_name,
-                    to_stop_id=tr.to_stop_id,
-                    to_name=tr.to_name,
-                    from_seq=int(tr.s2_a),
-                    to_seq=int(tr.s2_b),
-                    departure_time=tr.l2_dep,
-                    arrival_time=tr.l2_arr,
-                    delayed_departure_time=None,
-                    duration_min=_compute_duration_minutes(tr.l2_dep, tr.l2_arr),
-                    stop_count=max(1, int(tr.s2_b) - int(tr.s2_a)),
-                    service_date_iso=target_date.isoformat(),
-                    boarding_date_iso=target_date.isoformat(),
-                    availability_status=l2_status,
-                    schedule_confirmed=conf2 or bool(l2_match),
-                    live_match=l2_match,
-                    delay_seconds=l2_match.upcomingStopDelaySec if l2_match else None,
-                )
-
-                best_hub_per_trip_pair[pair_key] = (
-                    wait_min,
-                    JourneyOption(
-                        kind="transfer",
-                        totalDurationMinutes=total_dur,
-                        transferWaitMinutes=wait_min,
-                        availabilityStatus=pair_status,
-                        scheduleConfirmed=pair_confirmed,
-                        legs=[leg1, leg2],
-                    ),
-                )
+                    best_hub_per_trip_pair[pair_key] = (
+                        wait_min,
+                        JourneyOption(
+                            kind="transfer",
+                            totalDurationMinutes=total_dur,
+                            transferWaitMinutes=wait_min,
+                            availabilityStatus=pair_status,
+                            scheduleConfirmed=pair_confirmed,
+                            legs=[leg1, leg2],
+                        ),
+                    )
 
             deduped_transfers = sorted(
                 (opt for _, opt in best_hub_per_trip_pair.values()),

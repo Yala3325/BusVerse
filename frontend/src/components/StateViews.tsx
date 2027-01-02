@@ -1,14 +1,14 @@
 import { AlertCircle, Bus, RefreshCw } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ThemeMode } from '@/types/transit';
-import { SanchariPinIcon } from './BrandLogo';
+import { SanchariYatraLogo, SanchariYatraMark } from './SanchariYatraLogo';
 
-export function LoadingSkeleton({ label }: { label: string; theme?: ThemeMode }) {
+export function LoadingSkeleton({ label, theme }: { label: string; theme?: ThemeMode }) {
   return (
     <div className="flex flex-col justify-center space-y-3 p-4" role="status" aria-label={label}>
       <div className="flex items-center gap-2.5">
         <div className="motion-safe:animate-pulse">
-          <SanchariPinIcon size={28} />
+          <SanchariYatraMark size={30} darkSurface={theme === 'dark'} />
         </div>
         <span className="text-xs font-medium text-bv-muted">{label}</span>
       </div>
@@ -89,9 +89,7 @@ export function MapInfoSkeleton({ label }: { label: string }) {
       aria-label={label}
       className="flex h-full w-full flex-col items-center justify-center bg-[#F5EEDC] p-6 text-center space-y-3"
     >
-      <div className="motion-safe:animate-pulse">
-        <SanchariPinIcon size={40} />
-      </div>
+      <SanchariYatraLogo variant="loading" />
       <p className="font-serif text-sm font-bold text-[#41091B]">{label}</p>
       <div className="h-3 w-44 rounded-full bg-[#E9DAC8]/80 motion-safe:animate-pulse" />
     </div>

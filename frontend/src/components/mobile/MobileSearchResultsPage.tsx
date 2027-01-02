@@ -12,7 +12,7 @@ import { type RefObject, Suspense, lazy, useEffect, useMemo, useRef, useState } 
 import { BusPhoto } from '@/components/BusPhoto';
 import type { RadarViewportHandle } from '@/components/RadarViewport';
 import { EmptyState, ErrorBanner, LoadingSkeleton, ResultCardListSkeleton } from '@/components/StateViews';
-import { fetchJourneySearch, searchStops } from '@/services/journeyApi';
+import { fetchJourneySearchProgressive, searchStops } from '@/services/journeyApi';
 import { fetchRouteDetail, fetchTripDetail } from '@/services/routesApi';
 import type {
   AvailabilityStatus,
@@ -32,6 +32,7 @@ import {
   getBusCategory,
   normalizeBusType,
 } from '@/utils/busCategories';
+import { formatGtfsClockIst, formatIstDateHeading } from '@/utils/formatTime';
 import { t } from '@/utils/i18n';
 import { computeRouteArcLengths, haversineMeters } from '@/utils/roadMatch';
 
@@ -107,13 +108,7 @@ function parseClockSeconds(raw: string | null): number {
 }
 
 function formatClock(raw: string | null): string {
-  if (!raw) return '--:--';
-  const parts = raw.split(':');
-  if (parts.length < 2) return raw;
-  const h = Number(parts[0]);
-  const m = parts[1];
-  if (!Number.isFinite(h)) return raw;
-  return `${String(h % 24).padStart(2, '0')}:${m}`;
+  return formatGtfsClockIst(raw, '--:--');
 }
 
 function formatDuration(minutes: number | null, minShort: string): string | null {
@@ -125,15 +120,7 @@ function formatDuration(minutes: number | null, minShort: string): string | null
 }
 
 function formatDateHeading(iso: string, language: Language): string {
-  const parts = iso.split('-').map(Number);
-  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return iso;
-  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
-  return new Intl.DateTimeFormat(language === 'te' ? 'te-IN' : 'en-IN', {
-    timeZone: 'UTC',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).format(dt);
+  return formatIstDateHeading(iso, language);
 }
 
 function resolveOptionCategory(
@@ -233,6 +220,7 @@ export function MobileSearchResultsPage({
   const stateStorageKey = `sanchari_res_${fromStopId}_${toStopId}_${journeyDate}`;
 
   const [loading, setLoading] = useState(true);
+  const [searchStage, setSearchStage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [options, setOptions] = useState<JourneyOption[]>([]);
   const [transferOptions, setTransferOptions] = useState<JourneyOption[]>([]);
@@ -315,12 +303,27 @@ export function MobileSearchResultsPage({
           resolvedToName = toMatches[0].stopName;
         }
 
-        const res = await fetchJourneySearch(
+        const res = await fetchJourneySearchProgressive(
           resolvedFromId,
           resolvedToId,
           resolvedFromName,
           resolvedToName,
           journeyDate,
+          {
+            onStage: (lbl) => {
+              if (active && !controller.signal.aborted) setSearchStage(lbl);
+            },
+            onDirectReady: (partial) => {
+              if (!active || controller.signal.aborted) return;
+              setOptions(partial.directOptions);
+              setTransferOptions(partial.transferOptions);
+              setCounts(partial.counts);
+              setCalendarReliability(partial.calendarReliability || 'single_daily_unconfirmed');
+              setSelectedCardIdx(0);
+              setLoading(false);
+              setSearchStage('Checking live GPS & finding connecting journeys...');
+            },
+          },
           controller.signal,
         );
         if (!active || controller.signal.aborted) return;
@@ -330,6 +333,7 @@ export function MobileSearchResultsPage({
         setCounts(res.counts);
         setCalendarReliability(res.calendarReliability || 'single_daily_unconfirmed');
         setSelectedCardIdx(0);
+        setSearchStage(null);
 
         const firstLeg =
           res.directOptions[0]?.legs.find((l) => l.mode !== 'walk') ??
@@ -344,7 +348,10 @@ export function MobileSearchResultsPage({
           setErrorMsg(err instanceof Error ? err.message : 'Unable to load matching buses.');
         }
       } finally {
-        if (active && !controller.signal.aborted) setLoading(false);
+        if (active && !controller.signal.aborted) {
+          setLoading(false);
+          setSearchStage(null);
+        }
       }
     };
 
@@ -756,6 +763,12 @@ export function MobileSearchResultsPage({
       </div>
 
       <div className="page-container max-w-2xl pt-4 space-y-4">
+        {searchStage && (
+          <div className="rounded-[12px] border border-[#E9DAC8] bg-[#FFF8ED] px-3.5 py-2 text-xs font-semibold text-[#B83208]">
+            {searchStage}
+          </div>
+        )}
+
         {errorMsg && <ErrorBanner message={errorMsg} />}
 
         {loading ? (
@@ -904,7 +917,7 @@ export function MobileSearchResultsPage({
                                 {categoryName}
                               </span>
                               <span
-                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${statusBadge.cls}`}
+                                className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10.5px] font-bold leading-snug ${statusBadge.cls}`}
                               >
                                 {statusBadge.label}
                               </span>

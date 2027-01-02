@@ -37,10 +37,16 @@ import {
   getGPSStatus,
   normalizeBusType,
 } from '@/utils/busCategories';
+import { formatGpsAgeIst } from '@/utils/formatTime';
 import { t } from '@/utils/i18n';
 import { AP_CENTER } from '@/utils/mapConfig';
 import { computeTripProgress, haversineMeters } from '@/utils/roadMatch';
-import { filterVehiclesWithinRange, NEAR_BUS_RANGE_KM, NEAR_BUS_RANGE_METERS } from '@/utils/vehicleFilters';
+import {
+  filterVehiclesForSelectedRoute,
+  filterVehiclesWithinRange,
+  NEAR_BUS_RANGE_KM,
+  NEAR_BUS_RANGE_METERS,
+} from '@/utils/vehicleFilters';
 import { calculateLiveStatistics, type LiveStatistics } from '@/utils/vehicleStats';
 
 const RadarViewport = lazy(() => import('@/components/RadarViewport'));
@@ -64,6 +70,8 @@ interface MobileLiveMapPageProps {
   selectedBus: VehicleObservation | null;
   selectedBusRoute: RouteDetail | null;
   routeOverlay: RouteDetail | null;
+  requestedRouteParam?: string | null;
+  requestedBusId?: string | null;
   routeFitToken: number;
   isFollowing: boolean;
   usingCachedSnapshot: boolean;
@@ -85,6 +93,7 @@ interface MobileLiveMapPageProps {
   onStopFollowing: () => void;
   onToggleFollow: () => void;
   onClearRouteOverlay: () => void;
+  onShowAllBuses?: () => void;
   onClearFilters: () => void;
   onRetryFeed: () => void;
   onOpenAttribution: () => void;
@@ -101,15 +110,8 @@ const LIVE_CATEGORIES: Array<{ id: BusCategory; dotHex: string }> = [
   { id: 'amaravathi', dotHex: '#B45309' },
 ];
 
-function formatGpsAgeCompact(iso: string | null, unknown: string): string {
-  if (!iso) return unknown;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return unknown;
-  const ageSec = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000));
-  if (ageSec < 60) return `${ageSec} sec ago`;
-  const mins = Math.round(ageSec / 60);
-  if (mins < 60) return `${mins} min ago`;
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function formatGpsAgeCompact(iso: string | null, language: Language, unknown: string): string {
+  return formatGpsAgeIst(iso, language, unknown, Date.now(), true);
 }
 
 /**
@@ -134,6 +136,8 @@ export function MobileLiveMapPage({
   selectedBus,
   selectedBusRoute,
   routeOverlay,
+  requestedRouteParam = null,
+  requestedBusId = null,
   routeFitToken,
   isFollowing,
   usingCachedSnapshot,
@@ -155,6 +159,7 @@ export function MobileLiveMapPage({
   onStopFollowing,
   onToggleFollow,
   onClearRouteOverlay,
+  onShowAllBuses,
   onClearFilters,
   onRetryFeed,
   onOpenAttribution,
@@ -165,7 +170,10 @@ export function MobileLiveMapPage({
   const [followPausedByDrag, setFollowPausedByDrag] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(60);
-  const [telemetryScope, setTelemetryScope] = useState<TelemetryScope>('all');
+  const hasExplicitRouteRequest = Boolean(requestedRouteParam || routeOverlay);
+  const [telemetryScope, setTelemetryScope] = useState<TelemetryScope>(() =>
+    requestedRouteParam ? 'route' : 'all',
+  );
   const [viewportCenter, setViewportCenter] = useState<{ longitude: number; latitude: number } | null>(
     null,
   );
@@ -174,6 +182,14 @@ export function MobileLiveMapPage({
     isInterpolated: boolean;
     isRoadMatched: boolean;
   }>({ isInterpolated: false, isRoadMatched: false });
+
+  useEffect(() => {
+    if (requestedRouteParam) {
+      setTelemetryScope('route');
+    } else if (!routeOverlay && telemetryScope === 'route') {
+      setTelemetryScope('all');
+    }
+  }, [requestedRouteParam, routeOverlay]);
 
   useEffect(() => {
     // Re-trigger subtle viewport adjustment cleanly after bottom-sheet detent transition.
@@ -322,7 +338,8 @@ export function MobileLiveMapPage({
     latitude: AP_CENTER[1],
   };
 
-  const activeRouteIdForStats = routeOverlay?.route.routeId ?? selectedBus?.routeId ?? null;
+  const activeRouteIdForStats =
+    requestedRouteParam ?? routeOverlay?.route.routeId ?? selectedBus?.routeId ?? null;
 
   const scopedMapVehicles =
     telemetryScope === 'nearby'
@@ -333,9 +350,12 @@ export function MobileLiveMapPage({
           NEAR_BUS_RANGE_METERS,
           selectedBus?.vehicleId ?? null,
         )
-      : telemetryScope === 'route' && activeRouteIdForStats
-        ? filteredVehicles.filter(
-            (v) => v.routeId === activeRouteIdForStats || (selectedBus && v.vehicleId === selectedBus.vehicleId),
+      : telemetryScope === 'route' && (requestedRouteParam || activeRouteIdForStats)
+        ? filterVehiclesForSelectedRoute(
+            filteredVehicles,
+            requestedRouteParam ?? activeRouteIdForStats,
+            routeOverlay,
+            selectedBus?.vehicleId ?? null,
           )
         : filteredVehicles;
 
@@ -350,8 +370,16 @@ export function MobileLiveMapPage({
     selectedBus?.vehicleId ?? null,
   );
   const routeRawVehicles = activeRouteIdForStats
-    ? vehicles.filter((v) => v.routeId === activeRouteIdForStats)
+    ? filterVehiclesForSelectedRoute(
+        vehicles,
+        requestedRouteParam ?? activeRouteIdForStats,
+        routeOverlay,
+        selectedBus?.vehicleId ?? null,
+      )
     : [];
+  const isServiceTrackingUnavailable =
+    (telemetryScope === 'route' && hasExplicitRouteRequest && scopedMapVehicles.length === 0) ||
+    Boolean(requestedBusId && !selectedBus && connectionState !== 'loading' && vehicles.length > 0);
   const scopedStats =
     telemetryScope === 'all'
       ? liveStats ?? calculateLiveStatistics(vehicles)
@@ -362,8 +390,8 @@ export function MobileLiveMapPage({
   const scopeBadgeText =
     telemetryScope === 'nearby'
       ? `${NEAR_BUS_RANGE_KM} km`
-      : telemetryScope === 'route' && activeRouteIdForStats
-        ? t(language, 'scopeSelectedRoute')
+      : telemetryScope === 'route' && (requestedRouteParam || activeRouteIdForStats)
+        ? routeOverlay?.route.shortName || requestedRouteParam || t(language, 'scopeSelectedRoute')
         : t(language, 'scopeAllBuses');
 
   const selectedArrivalInfo = selectedBus
@@ -513,8 +541,14 @@ export function MobileLiveMapPage({
                 stats={scopedStats}
                 scope={telemetryScope}
                 activeFilter={motionFilter}
-                hasRouteScope={Boolean(activeRouteIdForStats)}
-                onChangeScope={setTelemetryScope}
+                hasRouteScope={Boolean(requestedRouteParam || activeRouteIdForStats)}
+                onChangeScope={(nextScope) => {
+                  if (nextScope === 'all' && requestedRouteParam && onShowAllBuses) {
+                    onShowAllBuses();
+                    return;
+                  }
+                  setTelemetryScope(nextScope);
+                }}
                 onSelectFilter={onChangeMotionFilter}
                 compact
               />
@@ -557,6 +591,49 @@ export function MobileLiveMapPage({
             onViewportCenterChange={setViewportCenter}
           />
         </Suspense>
+
+        {/* Mode 2 / Mode 3 Unavailable Notice when selected service/bus has no live GPS */}
+        {isServiceTrackingUnavailable && (
+          <div
+            role="status"
+            className="absolute left-3 right-16 top-3 z-30 rounded-[14px] border border-[#E9DAC8] bg-[#FFFAF3] p-3 shadow-lg text-xs text-[#360B19] space-y-2"
+          >
+            <div>
+              <p className="font-serif text-[14px] font-bold text-[#41091B]">
+                {routeOverlay?.route.shortName || requestedRouteParam || requestedBusId || 'APSRTC Service'}
+              </p>
+              <p className="mt-0.5 font-semibold text-[#B83208]">
+                {language === 'te'
+                  ? 'ఈ సర్వీసుకు ప్రస్తుతం లైవ్ ట్రాకింగ్ అందుబాటులో లేదు.'
+                  : 'Live tracking is currently unavailable for this service.'}
+              </p>
+              {routeOverlay?.route.originStop && routeOverlay?.route.destinationStop && (
+                <p className="mt-0.5 text-[11px] text-[#65564F]">
+                  {routeOverlay.route.originStop} → {routeOverlay.route.destinationStop}
+                  {routeOverlay.stops.length > 0 ? ` · ${routeOverlay.stops.length} ${t(language, 'stopsShortLabel')}` : ''}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onRetryFeed}
+                className="min-h-[36px] rounded-lg border border-[#E9DAC8] bg-[#FFF8ED] px-2.5 font-bold text-[#3D0718]"
+              >
+                {t(language, 'refreshFeedBtn')}
+              </button>
+              {onShowAllBuses && (
+                <button
+                  type="button"
+                  onClick={onShowAllBuses}
+                  className="min-h-[36px] rounded-lg bg-[#B83208] px-3 font-bold text-white"
+                >
+                  {t(language, 'scopeAllBuses')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Bottom-Left Compact Map Legend */}
         {!selectedBus && (
@@ -672,7 +749,7 @@ export function MobileLiveMapPage({
                       {selectedBus.speedKmh !== null
                         ? `${Math.round(selectedBus.speedKmh)} km/h`
                         : unknown}{' '}
-                      · {formatGpsAgeCompact(selectedBus.observedAt, unknown)}
+                      · {formatGpsAgeCompact(selectedBus.observedAt, language, unknown)}
                       {selectedArrivalInfo?.isLiveSupported && selectedArrivalInfo.isEstimated
                         ? ` · ${selectedArrivalInfo.primaryText}`
                         : ''}

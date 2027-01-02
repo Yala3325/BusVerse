@@ -144,6 +144,17 @@ export function App() {
   const [mapHint, setMapHint] = useState<string | null>(null);
   const [attributionOpen, setAttributionOpen] = useState(false);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
+  const [requestedRouteParam, setRequestedRouteParam] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('route');
+  });
+  const [requestedBusParam, setRequestedBusParam] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const p = new URLSearchParams(window.location.search).get('bus');
+    if (p) return p;
+    const clean = window.location.pathname.replace(/\/+$/, '');
+    return clean.startsWith('/bus/') ? decodeURIComponent(clean.slice('/bus/'.length)) : null;
+  });
   const [userLocation, setUserLocation] = useState<{ longitude: number; latitude: number } | null>(
     null,
   );
@@ -168,36 +179,29 @@ export function App() {
 
   // Synchronize direct URL refreshes on both desktop & mobile (/live, /bus/:id, /results, etc.)
   useEffect(() => {
-    if (isDesktop) {
-      const busParam =
-        mobileRoute.busId ?? mobileRoute.params.get('bus');
-      if (busParam && selectedVehicleId !== busParam) {
-        setSelectedVehicleId(busParam);
-      }
-      const routeParam = mobileRoute.params.get('route');
-      if (mobileRoute.page === 'live' && routeParam && !routeOverlay) {
+    const busParam = mobileRoute.busId ?? mobileRoute.params.get('bus');
+    const routeParam = mobileRoute.params.get('route');
+    setRequestedBusParam(busParam);
+    setRequestedRouteParam(routeParam);
+
+    if (busParam && selectedVehicleId !== busParam) {
+      setSelectedVehicleId(busParam);
+    }
+
+    if (mobileRoute.page === 'live' && routeParam) {
+      if (routeOverlay?.route.routeId !== routeParam) {
         void fetchRouteDetail(routeParam)
           .then((detail) => {
             setRouteOverlay(detail);
             setRouteFitToken((n) => n + 1);
           })
-          .catch(() => {});
+          .catch(() => {
+            // Preserve active route filter & show honest unavailable notice even if route detail is 404/502.
+          });
       }
-      return;
     }
-    if (mobileRoute.busId) {
-      setSelectedVehicleId(mobileRoute.busId);
-    }
-    const routeParam = mobileRoute.params.get('route');
-    if (mobileRoute.page === 'live' && routeParam && !routeOverlay) {
-      void fetchRouteDetail(routeParam)
-        .then((detail) => {
-          setRouteOverlay(detail);
-          setRouteFitToken((n) => n + 1);
-        })
-        .catch(() => {});
-    }
-    if (mobileRoute.page === 'results') {
+
+    if (!isDesktop && mobileRoute.page === 'results') {
       const f = mobileRoute.params.get('fromName') ?? mobileRoute.params.get('from');
       const tDest = mobileRoute.params.get('toName') ?? mobileRoute.params.get('to');
       const d = mobileRoute.params.get('date');
@@ -232,9 +236,27 @@ export function App() {
   }, [vehicles, availableVehicles, searchQuery, selectedCategories, freshnessFilter, motionFilter, acOnly]);
 
   const selectedBus = useMemo(
-    () => availableVehicles.find((bus) => bus.vehicleId === selectedVehicleId) ?? null,
-    [availableVehicles, selectedVehicleId],
+    () =>
+      availableVehicles.find((bus) => bus.vehicleId === selectedVehicleId) ??
+      vehicles.find((bus) => bus.vehicleId === selectedVehicleId) ??
+      null,
+    [availableVehicles, vehicles, selectedVehicleId],
   );
+
+  // Mode 3 (/live?bus=<id>): center camera once loaded on direct URL entry or browser refresh
+  const centeredBusUrlRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!requestedBusParam || !selectedBus) return;
+    if (selectedBus.latitude === null || selectedBus.longitude === null) return;
+    if (centeredBusUrlRef.current === requestedBusParam) return;
+    centeredBusUrlRef.current = requestedBusParam;
+    if (selectedBus.freshness === 'fresh') {
+      setIsFollowing(true);
+    }
+    window.setTimeout(() => {
+      mapRef.current?.flyToLocation(selectedBus.longitude!, selectedBus.latitude!, 13.5);
+    }, 120);
+  }, [requestedBusParam, selectedBus?.vehicleId, selectedBus?.latitude, selectedBus?.longitude]);
 
   // Fetch gated ML delay prediction when a bus is selected on desktop.
   useEffect(() => {
@@ -459,6 +481,32 @@ export function App() {
   const handleClearRouteOverlay = () => {
     setRouteOverlay(null);
     setSelectedBusRoute(null);
+    setRequestedRouteParam(null);
+    if (window.location.pathname === '/live' && window.location.search.includes('route=')) {
+      if (isDesktop) {
+        window.history.pushState(null, '', '/live');
+      } else {
+        mobileNavigate('/live', { replace: true });
+      }
+    }
+  };
+
+  const handleShowAllBuses = () => {
+    fitOnLoadVehicleRef.current = null;
+    centeredBusUrlRef.current = null;
+    setRequestedRouteParam(null);
+    setRequestedBusParam(null);
+    setSelectedVehicleId(null);
+    setSelectedBusRoute(null);
+    setRouteOverlay(null);
+    setIsFollowing(false);
+    clearAllFilters();
+    if (isDesktop) {
+      setActiveTab('radar');
+      window.history.pushState(null, '', '/live');
+    } else {
+      mobileNavigate('/live');
+    }
   };
 
   const handleViewJourneyRoute = async (tripId: string, routeId: string) => {
@@ -488,10 +536,14 @@ export function App() {
     if (vehicleId) {
       fitOnLoadVehicleRef.current = vehicleId;
       setSelectedVehicleId(vehicleId);
+      setRequestedBusParam(vehicleId);
+      setRequestedRouteParam(null);
       setIsFollowing(true);
     } else {
       fitOnLoadVehicleRef.current = null;
       setSelectedVehicleId(null);
+      setRequestedBusParam(null);
+      setRequestedRouteParam(routeId || null);
       setIsFollowing(false);
     }
     if (tripId && tripId !== 'walk') {
@@ -531,8 +583,11 @@ export function App() {
       mobileNavigate(`/live?bus=${encodeURIComponent(leg.liveVehicleId)}`);
       return;
     }
+    const targetRoute = leg.routeId || leg.serviceNumber || leg.shortName || '';
+    setRequestedRouteParam(targetRoute || null);
+    setRequestedBusParam(null);
     void handleViewJourneyRoute(leg.tripId, leg.routeId);
-    const routeParam = leg.routeId ? `?route=${encodeURIComponent(leg.routeId)}` : '';
+    const routeParam = targetRoute ? `?route=${encodeURIComponent(targetRoute)}` : '';
     mobileNavigate(`/live${routeParam}`);
   };
 
@@ -761,6 +816,8 @@ export function App() {
                 selectedBus={selectedBus}
                 selectedBusRoute={selectedBusRoute}
                 routeOverlay={routeOverlay}
+                requestedRouteParam={requestedRouteParam}
+                requestedBusId={requestedBusParam}
                 routeFitToken={routeFitToken}
                 isFollowing={isFollowing}
                 usingCachedSnapshot={usingCachedSnapshot}
@@ -789,6 +846,7 @@ export function App() {
                 onStopFollowing={() => setIsFollowing(false)}
                 onToggleFollow={() => setIsFollowing((prev) => !prev)}
                 onClearRouteOverlay={handleClearRouteOverlay}
+                onShowAllBuses={handleShowAllBuses}
                 onClearFilters={clearAllFilters}
                 onRetryFeed={() => void refreshNow()}
                 onOpenAttribution={() => setAttributionOpen(true)}
@@ -1057,6 +1115,8 @@ export function App() {
               selectedBusRoute={selectedBusRoute}
               delayPrediction={delayPrediction}
               routeOverlay={routeOverlay}
+              requestedRouteParam={requestedRouteParam}
+              requestedBusId={requestedBusParam}
               routeFitToken={routeFitToken}
               selectedCategories={selectedCategories}
               freshnessFilter={freshnessFilter}
@@ -1095,6 +1155,7 @@ export function App() {
               onToggleSaveBus={handleToggleSaveBus}
               onClearSelection={handleClearSelection}
               onClearRouteOverlay={handleClearRouteOverlay}
+              onShowAllBuses={handleShowAllBuses}
               onRetryFeed={() => void refreshNow()}
               onOpenAttribution={() => setAttributionOpen(true)}
               onOpenTransitExplorer={handleOpenTransitExplorer}

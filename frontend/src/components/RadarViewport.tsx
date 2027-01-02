@@ -11,6 +11,7 @@ import type {
   VehicleObservation,
   ViewMode,
 } from '@/types/transit';
+import { FallbackRasterMap } from './FallbackRasterMap';
 import {
   BUS_ARROW_ICON_ID,
   BUS_LABEL_BG_ID,
@@ -738,23 +739,37 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
 
     const [isLoading, setIsLoading] = useState(true);
     const [mapError, setMapError] = useState<string | null>(null);
+    const [useRasterFallback, setUseRasterFallback] = useState(false);
     const [currentZoom, setCurrentZoom] = useState(AP_DEFAULT_ZOOM);
     const [reloadToken, setReloadToken] = useState(0);
     const [shapeRevision, setShapeRevision] = useState(0);
     const [viewportMoveToken, setViewportMoveToken] = useState(0);
+    const fallbackRef = useRef<RadarViewportHandle>(null);
 
     useImperativeHandle(
       ref,
       () => ({
         zoomIn: () => {
+          if (useRasterFallback) {
+            fallbackRef.current?.zoomIn();
+            return;
+          }
           cameraBusyUntilRef.current = performance.now() + 350;
           mapRef.current?.zoomIn({ duration: 250 });
         },
         zoomOut: () => {
+          if (useRasterFallback) {
+            fallbackRef.current?.zoomOut();
+            return;
+          }
           cameraBusyUntilRef.current = performance.now() + 350;
           mapRef.current?.zoomOut({ duration: 250 });
         },
         resetView: () => {
+          if (useRasterFallback) {
+            fallbackRef.current?.resetView();
+            return;
+          }
           cameraBusyUntilRef.current = performance.now() + 650;
           const targetCenter: [number, number] =
             filterByRange && rangeCenter
@@ -770,6 +785,10 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
           });
         },
         fitAllBuses: () => {
+          if (useRasterFallback) {
+            fallbackRef.current?.fitAllBuses();
+            return;
+          }
           const map = mapRef.current;
           if (!map) return;
           cameraBusyUntilRef.current = performance.now() + 700;
@@ -794,6 +813,10 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
           });
         },
         flyToLocation: (longitude: number, latitude: number, zoom = 11.2, showUserPin = false) => {
+          if (useRasterFallback) {
+            fallbackRef.current?.flyToLocation(longitude, latitude, zoom, showUserPin);
+            return;
+          }
           const map = mapRef.current;
           if (!map) return;
 
@@ -810,7 +833,7 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
           map.flyTo({ center: [longitude, latitude], zoom, duration: 700 });
         },
       }),
-      [viewMode],
+      [viewMode, useRasterFallback],
     );
 
     useEffect(() => {
@@ -840,291 +863,362 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
 
       if (!hasWebGl) {
         setIsLoading(false);
-        setMapError(t(languageRef.current, 'friendlyMapUnavailable'));
+        setMapError(null);
+        setUseRasterFallback(true);
         return;
       }
 
-      const initCenter = savedCameraRef.current?.center ?? activeRangeCenter;
-      const initZoom =
-        savedCameraRef.current?.zoom ?? (filterByRange ? 10.6 : AP_DEFAULT_ZOOM);
-      const initBearing = savedCameraRef.current?.bearing ?? 0;
-      const initPitch = savedCameraRef.current?.pitch ?? (viewMode === '3d' ? 52 : 0);
-
-      let map: maplibregl.Map;
-      try {
-        map = new maplibregl.Map({
-          fadeDuration: 0,
-          container,
-          style: styleChain[0],
-          center: initCenter,
-          zoom: initZoom,
-          bearing: initBearing,
-          minZoom: AP_MIN_ZOOM,
-          maxZoom: AP_MAX_ZOOM,
-          maxBounds: AP_MAX_BOUNDS,
-          pitch: initPitch,
-          attributionControl: false,
-        });
-      } catch {
-        setIsLoading(false);
-        setMapError(t(languageRef.current, 'friendlyMapUnavailable'));
-        return;
-      }
-
-      mapRef.current = map;
+      let disposed = false;
+      let map: maplibregl.Map | null = null;
+      let resizeObserver: ResizeObserver | null = null;
+      let dimObserver: ResizeObserver | null = null;
       let loadCompleted = false;
       let fallbackTimerId: number | null = null;
+      let initTimeoutId: number | null = null;
+      let webglLostTimerId: number | null = null;
+      let handleOrientationResize: (() => void) | null = null;
+      let handleVisibilityRestore: (() => void) | null = null;
+      let handleOnlineRecovery: (() => void) | null = null;
 
-      const clearLoadTimeout = () => {
-        if (loadCompleted) return;
-      };
-      let initTimeoutId: number | null = window.setTimeout(() => {
-        if (loadCompleted) return;
-        advanceToFallbackStyle('init_timeout');
-      }, 11_000);
+      const initMapNow = () => {
+        if (disposed || map) return;
+        const initCenter = savedCameraRef.current?.center ?? activeRangeCenter;
+        const initZoom =
+          savedCameraRef.current?.zoom ?? (filterByRange ? 10.6 : AP_DEFAULT_ZOOM);
+        const initBearing = savedCameraRef.current?.bearing ?? 0;
+        const initPitch = savedCameraRef.current?.pitch ?? (viewMode === '3d' ? 52 : 0);
 
-      const advanceToFallbackStyle = (_reason: string) => {
-        if (fallbackTimerId !== null) {
-          window.clearTimeout(fallbackTimerId);
-          fallbackTimerId = null;
-        }
-        const nextIdx = styleIndexRef.current + 1;
-        if (nextIdx >= styleChain.length) {
+        let created: maplibregl.Map;
+        try {
+          created = new maplibregl.Map({
+            fadeDuration: 0,
+            container,
+            style: styleChain[0],
+            center: initCenter,
+            zoom: initZoom,
+            bearing: initBearing,
+            minZoom: AP_MIN_ZOOM,
+            maxZoom: AP_MAX_ZOOM,
+            maxBounds: AP_MAX_BOUNDS,
+            pitch: initPitch,
+            attributionControl: false,
+          });
+        } catch {
           setIsLoading(false);
-          setMapError(t(languageRef.current, 'friendlyMapUnavailable'));
+          setMapError(null);
+          setUseRasterFallback(true);
           return;
         }
-        const delayMs = Math.min(2500, 350 * Math.pow(2, styleIndexRef.current));
-        styleIndexRef.current = nextIdx;
-        tileFailureCountRef.current = 0;
-        fallbackTimerId = window.setTimeout(() => {
-          if (mapRef.current !== map) return;
-          try {
-            map.setStyle(styleChain[nextIdx]);
-          } catch {
-            advanceToFallbackStyle('set_style_exception');
-          }
-        }, delayMs);
-      };
 
-      const handleLoad = () => {
-        loadCompleted = true;
-        if (initTimeoutId !== null) {
-          window.clearTimeout(initTimeoutId);
-          initTimeoutId = null;
-        }
-        setIsLoading(false);
-        setMapError(null);
-        setCurrentZoom(Number(map.getZoom().toFixed(1)));
-        const freshFrame = motionEngineRef.current.sampleFrame(
-          vehiclesRef.current,
-          selectedVehicleIdRef.current,
-          routeOverlayRef.current,
-          performance.now(),
-        );
-        latestGeoJsonRef.current = freshFrame.geoJson;
-        attachBusLayers(
-          map,
-          latestGeoJsonRef.current,
-          latestRouteGeoJsonRef.current,
-          latestRangeGeoJsonRef.current,
-        );
-        const busSrc = map.getSource(BUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-        busSrc?.setData(freshFrame.geoJson);
-        const vpSrc = map.getSource(BUS_VIEWPORT_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-        if (vpSrc && map.getZoom() >= 10.2) {
-          const b = map.getBounds();
-          vpSrc.setData({
-            type: 'FeatureCollection',
-            features: freshFrame.geoJson.features.filter((f) => {
-              const [lng, lat] = f.geometry.coordinates;
-              return (
-                lng >= b.getWest() - 0.15 &&
-                lng <= b.getEast() + 0.15 &&
-                lat >= b.getSouth() - 0.15 &&
-                lat <= b.getNorth() + 0.15
-              );
-            }),
-          });
-        }
-      };
+        map = created;
+        mapRef.current = created;
 
-      const handleStyleLoad = () => {
-        setMapError(null);
-        const freshFrame = motionEngineRef.current.sampleFrame(
-          vehiclesRef.current,
-          selectedVehicleIdRef.current,
-          routeOverlayRef.current,
-          performance.now(),
-        );
-        latestGeoJsonRef.current = freshFrame.geoJson;
-        attachBusLayers(
-          map,
-          latestGeoJsonRef.current,
-          latestRouteGeoJsonRef.current,
-          latestRangeGeoJsonRef.current,
-        );
-        const busSrc = map.getSource(BUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-        busSrc?.setData(freshFrame.geoJson);
-        const vpSrc = map.getSource(BUS_VIEWPORT_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-        if (vpSrc && map.getZoom() >= 10.2) {
-          const b = map.getBounds();
-          vpSrc.setData({
-            type: 'FeatureCollection',
-            features: freshFrame.geoJson.features.filter((f) => {
-              const [lng, lat] = f.geometry.coordinates;
-              return (
-                lng >= b.getWest() - 0.15 &&
-                lng <= b.getEast() + 0.15 &&
-                lat >= b.getSouth() - 0.15 &&
-                lat <= b.getNorth() + 0.15
-              );
-            }),
-          });
-        }
-      };
-
-      const handleZoom = () => {
-        setCurrentZoom(Number(map.getZoom().toFixed(1)));
-      };
-
-      const handleMoveEnd = () => {
-        setViewportMoveToken((n) => n + 1);
-        const c = map.getCenter();
-        savedCameraRef.current = {
-          center: [c.lng, c.lat],
-          zoom: map.getZoom(),
-          bearing: map.getBearing(),
-          pitch: map.getPitch(),
+        const armStyleTimeout = (timeoutMs = 9500) => {
+          if (initTimeoutId !== null) window.clearTimeout(initTimeoutId);
+          initTimeoutId = window.setTimeout(() => {
+            if (!loadCompleted && !disposed) {
+              advanceToFallbackStyle('style_timeout');
+            }
+          }, timeoutMs);
         };
-        setActiveRangeCenter((prev) => {
-          const moved = haversineMeters(prev[0], prev[1], c.lng, c.lat);
-          const threshold = isFollowingRef.current ? 2000 : 500;
-          if (moved >= threshold) {
-            onViewportCenterChangeRef.current?.({ longitude: c.lng, latitude: c.lat });
-            return [c.lng, c.lat];
+
+        const advanceToFallbackStyle = (_reason: string) => {
+          if (fallbackTimerId !== null) {
+            window.clearTimeout(fallbackTimerId);
+            fallbackTimerId = null;
           }
-          return prev;
-        });
-      };
+          const nextIdx = styleIndexRef.current + 1;
+          if (nextIdx >= styleChain.length) {
+            // All WebGL vector styles failed -> fall back cleanly to interactive 2D OSM raster map
+            setIsLoading(false);
+            setMapError(null);
+            setUseRasterFallback(true);
+            return;
+          }
+          const delayMs = Math.min(2000, 300 * Math.pow(2, styleIndexRef.current));
+          styleIndexRef.current = nextIdx;
+          tileFailureCountRef.current = 0;
+          fallbackTimerId = window.setTimeout(() => {
+            if (disposed || mapRef.current !== created) return;
+            try {
+              armStyleTimeout(9000);
+              created.setStyle(styleChain[nextIdx]);
+            } catch {
+              advanceToFallbackStyle('set_style_exception');
+            }
+          }, delayMs);
+        };
 
-      const handleError = (event: { error?: unknown }) => {
-        const err = event?.error as { name?: string; status?: number; message?: string } | undefined;
-        // Ignore aborted tile requests during zoom/pan or benign non-fatal warnings.
-        if (!err || err.name === 'AbortError' || err.message?.includes('abort')) {
-          return;
-        }
-        const status = typeof err.status === 'number' ? err.status : null;
-        const isHttpFailure =
-          status !== null && [400, 401, 403, 404, 429, 500, 502, 503].includes(status);
-        const isNetworkOrStyleErr =
-          status === null &&
-          Boolean(
-            err.message &&
-              /failed to fetch|network|cors|style|load|tile|ajax|timeout/i.test(err.message),
+        armStyleTimeout(10_500);
+
+        const handleLoad = () => {
+          loadCompleted = true;
+          if (initTimeoutId !== null) {
+            window.clearTimeout(initTimeoutId);
+            initTimeoutId = null;
+          }
+          setIsLoading(false);
+          setMapError(null);
+          setCurrentZoom(Number(created.getZoom().toFixed(1)));
+          const freshFrame = motionEngineRef.current.sampleFrame(
+            vehiclesRef.current,
+            selectedVehicleIdRef.current,
+            routeOverlayRef.current,
+            performance.now(),
           );
+          latestGeoJsonRef.current = freshFrame.geoJson;
+          attachBusLayers(
+            created,
+            latestGeoJsonRef.current,
+            latestRouteGeoJsonRef.current,
+            latestRangeGeoJsonRef.current,
+          );
+          const busSrc = created.getSource(BUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+          busSrc?.setData(freshFrame.geoJson);
+          const vpSrc = created.getSource(BUS_VIEWPORT_SOURCE_ID) as
+            | maplibregl.GeoJSONSource
+            | undefined;
+          if (vpSrc && created.getZoom() >= 10.2) {
+            const b = created.getBounds();
+            vpSrc.setData({
+              type: 'FeatureCollection',
+              features: freshFrame.geoJson.features.filter((f) => {
+                const [lng, lat] = f.geometry.coordinates;
+                return (
+                  lng >= b.getWest() - 0.15 &&
+                  lng <= b.getEast() + 0.15 &&
+                  lat >= b.getSouth() - 0.15 &&
+                  lat <= b.getNorth() + 0.15
+                );
+              }),
+            });
+          }
+        };
 
-        if ((isHttpFailure || isNetworkOrStyleErr) && (!loadCompleted || tileFailureCountRef.current >= 3)) {
-          advanceToFallbackStyle(status ? `http_${status}` : 'network_error');
-          return;
-        }
-        if (isHttpFailure || isNetworkOrStyleErr) {
-          tileFailureCountRef.current += 1;
-        }
-      };
+        const handleStyleLoad = () => {
+          loadCompleted = true;
+          if (initTimeoutId !== null) {
+            window.clearTimeout(initTimeoutId);
+            initTimeoutId = null;
+          }
+          setIsLoading(false);
+          setMapError(null);
+          const freshFrame = motionEngineRef.current.sampleFrame(
+            vehiclesRef.current,
+            selectedVehicleIdRef.current,
+            routeOverlayRef.current,
+            performance.now(),
+          );
+          latestGeoJsonRef.current = freshFrame.geoJson;
+          attachBusLayers(
+            created,
+            latestGeoJsonRef.current,
+            latestRouteGeoJsonRef.current,
+            latestRangeGeoJsonRef.current,
+          );
+          const busSrc = created.getSource(BUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+          busSrc?.setData(freshFrame.geoJson);
+          const vpSrc = created.getSource(BUS_VIEWPORT_SOURCE_ID) as
+            | maplibregl.GeoJSONSource
+            | undefined;
+          if (vpSrc && created.getZoom() >= 10.2) {
+            const b = created.getBounds();
+            vpSrc.setData({
+              type: 'FeatureCollection',
+              features: freshFrame.geoJson.features.filter((f) => {
+                const [lng, lat] = f.geometry.coordinates;
+                return (
+                  lng >= b.getWest() - 0.15 &&
+                  lng <= b.getEast() + 0.15 &&
+                  lat >= b.getSouth() - 0.15 &&
+                  lat <= b.getNorth() + 0.15
+                );
+              }),
+            });
+          }
+        };
 
-      map.on('load', handleLoad);
-      map.on('style.load', handleStyleLoad);
-      map.on('styleimagemissing', (e) => {
-        if (!e.id) return;
-        // Never poison custom miniature bus SVGs or arrows with 1x1 blank placeholders while SVG icons finish loading.
-        if (e.id.startsWith('bus-svg-') || e.id.startsWith('busverse-')) {
-          return;
-        }
-        if (!map.hasImage(e.id)) {
-          map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
-        }
-      });
-      map.on('zoomend', handleZoom);
-      map.on('moveend', handleMoveEnd);
-      map.on('dragstart', () => onStopFollowingRef.current());
-      map.on('error', handleError);
-      void clearLoadTimeout;
+        const handleZoom = () => {
+          setCurrentZoom(Number(created.getZoom().toFixed(1)));
+        };
 
-      const handleClusterClick = async (event: maplibregl.MapMouseEvent) => {
-        const features = map.queryRenderedFeatures(event.point, { layers: ['bus-clusters'] });
-        const cluster = features[0];
-        if (!cluster || cluster.geometry.type !== 'Point') return;
-        const clusterId = cluster.properties?.cluster_id as number | undefined;
-        const source = map.getSource(BUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-        if (clusterId === undefined || !source) return;
-        const nextZoom = await source.getClusterExpansionZoom(clusterId);
-        map.easeTo({
-          center: cluster.geometry.coordinates as [number, number],
-          zoom: nextZoom,
-          duration: 450,
+        const handleMoveEnd = () => {
+          setViewportMoveToken((n) => n + 1);
+          const c = created.getCenter();
+          savedCameraRef.current = {
+            center: [c.lng, c.lat],
+            zoom: created.getZoom(),
+            bearing: created.getBearing(),
+            pitch: created.getPitch(),
+          };
+          setActiveRangeCenter((prev) => {
+            const moved = haversineMeters(prev[0], prev[1], c.lng, c.lat);
+            const threshold = isFollowingRef.current ? 2000 : 500;
+            if (moved >= threshold) {
+              onViewportCenterChangeRef.current?.({ longitude: c.lng, latitude: c.lat });
+              return [c.lng, c.lat];
+            }
+            return prev;
+          });
+        };
+
+        const handleError = (event: { error?: unknown }) => {
+          const err = event?.error as { name?: string; status?: number; message?: string } | undefined;
+          if (!err || err.name === 'AbortError' || err.message?.includes('abort')) {
+            return;
+          }
+          const status = typeof err.status === 'number' ? err.status : null;
+          const isFatalWebGl = Boolean(err.message && /webgl/i.test(err.message));
+          if (isFatalWebGl) {
+            setIsLoading(false);
+            setUseRasterFallback(true);
+            return;
+          }
+          const isHttpFailure =
+            status !== null && [400, 401, 403, 404, 429, 500, 502, 503].includes(status);
+          const isNetworkOrStyleErr =
+            status === null &&
+            Boolean(
+              err.message &&
+                /failed to fetch|network|cors|style|load|tile|ajax|timeout/i.test(err.message),
+            );
+
+          if ((isHttpFailure || isNetworkOrStyleErr) && (!loadCompleted || tileFailureCountRef.current >= 4)) {
+            advanceToFallbackStyle(status ? `http_${status}` : 'network_error');
+            return;
+          }
+          if (isHttpFailure || isNetworkOrStyleErr) {
+            tileFailureCountRef.current += 1;
+          }
+        };
+
+        created.on('load', handleLoad);
+        created.on('style.load', handleStyleLoad);
+        created.on('styleimagemissing', (e) => {
+          if (!e.id) return;
+          if (e.id.startsWith('bus-svg-') || e.id.startsWith('busverse-')) {
+            return;
+          }
+          if (!created.hasImage(e.id)) {
+            created.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
+          }
         });
-      };
+        created.on('zoomend', handleZoom);
+        created.on('moveend', handleMoveEnd);
+        created.on('dragstart', () => onStopFollowingRef.current());
+        created.on('error', handleError);
 
-      const handleVehicleClick = (event: maplibregl.MapMouseEvent) => {
-        const features = map.queryRenderedFeatures(event.point, {
-          layers: ['bus-cluster-singles', 'bus-unclustered-vehicles', 'bus-category-labels'],
+        const canvas = created.getCanvas();
+        canvas.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault();
+          if (webglLostTimerId !== null) window.clearTimeout(webglLostTimerId);
+          webglLostTimerId = window.setTimeout(() => {
+            if (!disposed) {
+              setIsLoading(false);
+              setUseRasterFallback(true);
+            }
+          }, 3500);
         });
-        const vehicleId = features[0]?.properties?.vehicleId as string | undefined;
-        if (vehicleId) {
-          onSelectVehicleRef.current(vehicleId);
+        canvas.addEventListener('webglcontextrestored', () => {
+          if (webglLostTimerId !== null) {
+            window.clearTimeout(webglLostTimerId);
+            webglLostTimerId = null;
+          }
+          created.resize();
+          created.triggerRepaint();
+        });
+
+        const handleClusterClick = async (event: maplibregl.MapMouseEvent) => {
+          const features = created.queryRenderedFeatures(event.point, { layers: ['bus-clusters'] });
+          const cluster = features[0];
+          if (!cluster || cluster.geometry.type !== 'Point') return;
+          const clusterId = cluster.properties?.cluster_id as number | undefined;
+          const source = created.getSource(BUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+          if (clusterId === undefined || !source) return;
+          const nextZoom = await source.getClusterExpansionZoom(clusterId);
+          created.easeTo({
+            center: cluster.geometry.coordinates as [number, number],
+            zoom: nextZoom,
+            duration: 450,
+          });
+        };
+
+        const handleVehicleClick = (event: maplibregl.MapMouseEvent) => {
+          const features = created.queryRenderedFeatures(event.point, {
+            layers: ['bus-cluster-singles', 'bus-unclustered-vehicles', 'bus-category-labels'],
+          });
+          const vehicleId = features[0]?.properties?.vehicleId as string | undefined;
+          if (vehicleId) {
+            onSelectVehicleRef.current(vehicleId);
+          }
+        };
+
+        const setPointer = () => {
+          created.getCanvas().style.cursor = 'pointer';
+        };
+        const resetPointer = () => {
+          created.getCanvas().style.cursor = '';
+        };
+
+        created.on('click', 'bus-clusters', handleClusterClick);
+        created.on('click', 'bus-cluster-singles', handleVehicleClick);
+        created.on('click', 'bus-unclustered-vehicles', handleVehicleClick);
+        created.on('click', 'bus-category-labels', handleVehicleClick);
+        for (const layer of [
+          'bus-clusters',
+          'bus-cluster-singles',
+          'bus-unclustered-vehicles',
+          'bus-category-labels',
+        ]) {
+          created.on('mouseenter', layer, setPointer);
+          created.on('mouseleave', layer, resetPointer);
         }
+
+        resizeObserver = new ResizeObserver(() => {
+          created.resize();
+        });
+        resizeObserver.observe(container);
+        handleOrientationResize = () => {
+          window.setTimeout(() => created.resize(), 120);
+        };
+        handleVisibilityRestore = () => {
+          if (document.visibilityState === 'visible') {
+            window.setTimeout(() => created.resize(), 80);
+          }
+        };
+        handleOnlineRecovery = () => {
+          if (!loadCompleted) {
+            setReloadToken((n) => n + 1);
+          }
+        };
+        window.addEventListener('orientationchange', handleOrientationResize);
+        document.addEventListener('visibilitychange', handleVisibilityRestore);
+        window.addEventListener('online', handleOnlineRecovery);
       };
 
-      const setPointer = () => {
-        map.getCanvas().style.cursor = 'pointer';
-      };
-      const resetPointer = () => {
-        map.getCanvas().style.cursor = '';
-      };
-
-      map.on('click', 'bus-clusters', handleClusterClick);
-      map.on('click', 'bus-cluster-singles', handleVehicleClick);
-      map.on('click', 'bus-unclustered-vehicles', handleVehicleClick);
-      map.on('click', 'bus-category-labels', handleVehicleClick);
-      for (const layer of [
-        'bus-clusters',
-        'bus-cluster-singles',
-        'bus-unclustered-vehicles',
-        'bus-category-labels',
-      ]) {
-        map.on('mouseenter', layer, setPointer);
-        map.on('mouseleave', layer, resetPointer);
+      if (container.clientWidth > 0 && container.clientHeight > 0) {
+        initMapNow();
+      } else {
+        dimObserver = new ResizeObserver(() => {
+          if (container.clientWidth > 0 && container.clientHeight > 0) {
+            dimObserver?.disconnect();
+            dimObserver = null;
+            initMapNow();
+          }
+        });
+        dimObserver.observe(container);
       }
 
-      const resizeObserver = new ResizeObserver(() => {
-        map.resize();
-      });
-      resizeObserver.observe(container);
-      const handleOrientationResize = () => {
-        window.setTimeout(() => map.resize(), 120);
-      };
-      const handleVisibilityRestore = () => {
-        if (document.visibilityState === 'visible') {
-          window.setTimeout(() => map.resize(), 80);
-        }
-      };
-      const handleOnlineRecovery = () => {
-        if (!loadCompleted) {
-          setReloadToken((n) => n + 1);
-        }
-      };
-      window.addEventListener('orientationchange', handleOrientationResize);
-      document.addEventListener('visibilitychange', handleVisibilityRestore);
-      window.addEventListener('online', handleOnlineRecovery);
-
       return () => {
+        disposed = true;
         if (initTimeoutId !== null) window.clearTimeout(initTimeoutId);
         if (fallbackTimerId !== null) window.clearTimeout(fallbackTimerId);
-        resizeObserver.disconnect();
-        window.removeEventListener('orientationchange', handleOrientationResize);
-        document.removeEventListener('visibilitychange', handleVisibilityRestore);
-        window.removeEventListener('online', handleOnlineRecovery);
+        if (webglLostTimerId !== null) window.clearTimeout(webglLostTimerId);
+        dimObserver?.disconnect();
+        resizeObserver?.disconnect();
+        if (handleOrientationResize) window.removeEventListener('orientationchange', handleOrientationResize);
+        if (handleVisibilityRestore) document.removeEventListener('visibilitychange', handleVisibilityRestore);
+        if (handleOnlineRecovery) window.removeEventListener('online', handleOnlineRecovery);
         userMarkerRef.current?.remove();
         userMarkerRef.current = null;
         selectedMarkerRef.current?.remove();
@@ -1133,10 +1227,10 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         originMarkerRef.current = null;
         destMarkerRef.current?.remove();
         destMarkerRef.current = null;
-        map.remove();
+        map?.remove();
         mapRef.current = null;
       };
-    }, [reloadToken]);
+    }, [reloadToken, useRasterFallback]);
 
     // Sync 30 km anchor + pin when user's GPS location arrives or updates.
     useEffect(() => {
@@ -1612,6 +1706,32 @@ export const RadarViewport = forwardRef<RadarViewportHandle, RadarViewportProps>
         duration: 420,
       });
     }, [viewMode]);
+
+    if (useRasterFallback) {
+      return (
+        <FallbackRasterMap
+          ref={fallbackRef}
+          language={language}
+          theme={theme}
+          vehicles={nearVehicles}
+          selectedVehicleId={selectedVehicleId}
+          routeOverlay={routeOverlay}
+          endpointMarkers={endpointMarkers}
+          routeFitToken={routeFitToken}
+          rangeCenter={rangeCenter}
+          filterByRange={filterByRange}
+          isFollowing={isFollowing}
+          onSelectVehicle={onSelectVehicle}
+          onStopFollowing={onStopFollowing}
+          onClearRouteOverlay={onClearRouteOverlay}
+          onRetryWebGl={() => {
+            setUseRasterFallback(false);
+            setReloadToken((n) => n + 1);
+          }}
+          onOpenAttribution={onOpenAttribution}
+        />
+      );
+    }
 
     return (
       <div

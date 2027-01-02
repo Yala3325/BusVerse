@@ -1,4 +1,4 @@
-import type { BusCategory, GpsFreshness, VehicleObservation } from '@/types/transit';
+import type { BusCategory, GpsFreshness, RouteDetail, VehicleObservation } from '@/types/transit';
 import { haversineMeters } from '@/utils/roadMatch';
 import type { VehicleMotionStatus } from '@/utils/vehicleStats';
 
@@ -54,6 +54,52 @@ export function filterVehiclesWithinRange(
 
 export function isEligibleLiveVehicle(bus: VehicleObservation): boolean {
   return isAvailableVehicle(bus) && bus.freshness === 'fresh';
+}
+
+/**
+ * Mode 2 (Selected Route /live?route=<id>) strict filter:
+ * Matches ONLY vehicles belonging to the verified GTFS routeId or exact service identifier.
+ * Never falls back to unrelated statewide buses when 0 live buses match.
+ */
+export function filterVehiclesForSelectedRoute(
+  vehicles: VehicleObservation[],
+  routeParam: string | null | undefined,
+  routeDetail: RouteDetail | null | undefined,
+  selectedVehicleId: string | null = null,
+): VehicleObservation[] {
+  const verifiedRouteId = routeDetail?.route.routeId?.trim() || null;
+  const targetParam = routeParam?.trim() || null;
+  if (!verifiedRouteId && !targetParam) {
+    return vehicles;
+  }
+
+  const targetLower = targetParam?.toLowerCase() ?? null;
+  const routeShortLower = routeDetail?.route.shortName?.trim().toLowerCase() || null;
+
+  return vehicles.filter((bus) => {
+    if (selectedVehicleId && bus.vehicleId === selectedVehicleId) {
+      return true;
+    }
+    if (verifiedRouteId && bus.routeId === verifiedRouteId) {
+      return true;
+    }
+    if (targetParam && bus.routeId === targetParam) {
+      return true;
+    }
+    // Only match serviceNumber when no distinct conflicting GTFS routeId is attached
+    if (targetLower && bus.serviceNumber && bus.serviceNumber.trim().toLowerCase() === targetLower) {
+      return !verifiedRouteId || !bus.routeId || bus.routeId === verifiedRouteId;
+    }
+    if (
+      routeShortLower &&
+      bus.serviceNumber &&
+      bus.serviceNumber.trim().toLowerCase() === routeShortLower &&
+      (!bus.routeId || bus.routeId === verifiedRouteId)
+    ) {
+      return true;
+    }
+    return false;
+  });
 }
 
 /**

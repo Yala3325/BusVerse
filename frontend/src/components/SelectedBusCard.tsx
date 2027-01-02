@@ -21,6 +21,7 @@ import {
   getBusCategory,
   normalizeBusType,
 } from '@/utils/busCategories';
+import { formatGpsAgeIst } from '@/utils/formatTime';
 import { t } from '@/utils/i18n';
 import { computeTripProgress } from '@/utils/roadMatch';
 
@@ -39,15 +40,6 @@ interface SelectedBusCardProps {
   onViewTransitExplorer?: () => void;
   onOpen3DCoach: () => void;
   onClose: () => void;
-}
-
-function formatGpsTime(iso: string | null, unknown: string): string {
-  if (!iso) return unknown;
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return unknown;
-  const ageSec = Math.max(0, Math.round((Date.now() - parsed.getTime()) / 1000));
-  const ageText = ageSec < 60 ? `${ageSec}s ago` : `${Math.round(ageSec / 60)}m ago`;
-  return `${parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} · ${ageText}`;
 }
 
 /**
@@ -85,7 +77,7 @@ export function SelectedBusCard({
       : getBusCategory(normCategory, language);
   const badgeStyle = getBusBadgeColor(normCategory);
   const amenities = getBusAmenities(normCategory, bus.ac, bus.seatsTotal, language);
-  const lastUpdateText = formatGpsTime(bus.observedAt, unknown);
+  const lastUpdateText = formatGpsAgeIst(bus.observedAt, language, unknown);
 
   const isOutdatedLocation =
     bus.latitude !== null &&

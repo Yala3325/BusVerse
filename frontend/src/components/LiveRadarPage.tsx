@@ -1,5 +1,5 @@
 import { Bus, ChevronLeft, ChevronRight } from 'lucide-react';
-import { type RefObject, Suspense, lazy, useMemo, useState } from 'react';
+import { type RefObject, Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import type {
   BusCategory,
   DelayPrediction,
@@ -16,6 +16,7 @@ import { formatVehicleCorridor } from '@/utils/busCategories';
 import { getCategoryLabel, t } from '@/utils/i18n';
 import { AP_CENTER } from '@/utils/mapConfig';
 import {
+  filterVehiclesForSelectedRoute,
   filterVehiclesWithinRange,
   NEAR_BUS_RANGE_KM,
   NEAR_BUS_RANGE_METERS,
@@ -60,6 +61,8 @@ interface LiveRadarPageProps {
   selectedBusRoute: RouteDetail | null;
   delayPrediction: DelayPrediction | null;
   routeOverlay: RouteDetail | null;
+  requestedRouteParam?: string | null;
+  requestedBusId?: string | null;
   routeFitToken: number;
   selectedCategories: BusCategory[];
   freshnessFilter: FreshnessFilter;
@@ -91,6 +94,7 @@ interface LiveRadarPageProps {
   onToggleSaveBus: (bus: VehicleObservation) => void;
   onClearSelection: () => void;
   onClearRouteOverlay: () => void;
+  onShowAllBuses?: () => void;
   onRetryFeed: () => void;
   onOpenAttribution: () => void;
   onOpenTransitExplorer: () => void;
@@ -114,6 +118,8 @@ export function LiveRadarPage({
   selectedBusRoute,
   delayPrediction,
   routeOverlay,
+  requestedRouteParam = null,
+  requestedBusId = null,
   routeFitToken,
   selectedCategories,
   freshnessFilter,
@@ -145,6 +151,7 @@ export function LiveRadarPage({
   onToggleSaveBus,
   onClearSelection,
   onClearRouteOverlay,
+  onShowAllBuses,
   onRetryFeed,
   onOpenAttribution,
   onOpenTransitExplorer,
@@ -153,7 +160,10 @@ export function LiveRadarPage({
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_BUSES);
   const [sheetExpanded, setSheetExpanded] = useState(false);
-  const [telemetryScope, setTelemetryScope] = useState<TelemetryScope>('all');
+  const hasExplicitRouteRequest = Boolean(requestedRouteParam || routeOverlay);
+  const [telemetryScope, setTelemetryScope] = useState<TelemetryScope>(() =>
+    requestedRouteParam ? 'route' : 'all',
+  );
   const [viewportCenter, setViewportCenter] = useState<{ longitude: number; latitude: number } | null>(
     null,
   );
@@ -162,15 +172,26 @@ export function LiveRadarPage({
     isRoadMatched: boolean;
   }>({ isInterpolated: false, isRoadMatched: false });
 
+  useEffect(() => {
+    if (requestedRouteParam) {
+      setTelemetryScope('route');
+    } else if (!routeOverlay && telemetryScope === 'route') {
+      setTelemetryScope('all');
+    }
+  }, [requestedRouteParam, routeOverlay]);
+
   const activeAnchor = viewportCenter ?? rangeCenter ?? {
     longitude: AP_CENTER[0],
     latitude: AP_CENTER[1],
   };
 
-  const activeRouteIdForStats = routeOverlay?.route.routeId ?? selectedBus?.routeId ?? null;
+  const activeRouteIdForStats =
+    requestedRouteParam ?? routeOverlay?.route.routeId ?? selectedBus?.routeId ?? null;
 
-  // Scope buses consistently between map & list:
-  // default 'all' shows all eligible statewide vehicles; 'nearby' restricts to 30 km; 'route' shows selected route.
+  // Scope buses consistently across Modes 1/2/3:
+  // - Mode 1 ('all'): All eligible statewide buses.
+  // - Mode 2 ('route'): ONLY vehicles matching the requested/selected route (never falls back to all buses!).
+  // - Nearby ('nearby'): 30 km around active anchor.
   const scopedMapVehicles = useMemo(() => {
     if (telemetryScope === 'nearby') {
       return filterVehiclesWithinRange(
@@ -181,9 +202,12 @@ export function LiveRadarPage({
         selectedBus?.vehicleId ?? null,
       );
     }
-    if (telemetryScope === 'route' && activeRouteIdForStats) {
-      return filteredVehicles.filter(
-        (v) => v.routeId === activeRouteIdForStats || (selectedBus && v.vehicleId === selectedBus.vehicleId),
+    if (telemetryScope === 'route' && (requestedRouteParam || activeRouteIdForStats)) {
+      return filterVehiclesForSelectedRoute(
+        filteredVehicles,
+        requestedRouteParam ?? activeRouteIdForStats,
+        routeOverlay,
+        selectedBus?.vehicleId ?? null,
       );
     }
     return filteredVehicles;
@@ -193,7 +217,9 @@ export function LiveRadarPage({
     activeAnchor.longitude,
     activeAnchor.latitude,
     selectedBus,
+    requestedRouteParam,
     activeRouteIdForStats,
+    routeOverlay,
   ]);
 
   const orderedBuses = useMemo(() => {
@@ -234,10 +260,19 @@ export function LiveRadarPage({
   const routeRawVehicles = useMemo(
     () =>
       activeRouteIdForStats
-        ? vehicles.filter((v) => v.routeId === activeRouteIdForStats)
+        ? filterVehiclesForSelectedRoute(
+            vehicles,
+            requestedRouteParam ?? activeRouteIdForStats,
+            routeOverlay,
+            selectedBus?.vehicleId ?? null,
+          )
         : [],
-    [vehicles, activeRouteIdForStats],
+    [vehicles, requestedRouteParam, activeRouteIdForStats, routeOverlay, selectedBus?.vehicleId],
   );
+
+  const isServiceTrackingUnavailable =
+    (telemetryScope === 'route' && hasExplicitRouteRequest && scopedMapVehicles.length === 0) ||
+    Boolean(requestedBusId && !selectedBus && connectionState !== 'loading' && vehicles.length > 0);
 
   const scopedStats = useMemo(() => {
     if (telemetryScope === 'all') {
@@ -252,8 +287,8 @@ export function LiveRadarPage({
   const scopeBadgeLabel =
     telemetryScope === 'nearby'
       ? `${NEAR_BUS_RANGE_KM} km`
-      : telemetryScope === 'route' && activeRouteIdForStats
-        ? t(language, 'scopeSelectedRoute')
+      : telemetryScope === 'route' && (requestedRouteParam || activeRouteIdForStats)
+        ? routeOverlay?.route.shortName || requestedRouteParam || t(language, 'scopeSelectedRoute')
         : t(language, 'scopeAllBuses');
 
   const freshnessPills: Array<{ id: FreshnessFilter; label: string; dotClass: string }> = [
@@ -312,8 +347,14 @@ export function LiveRadarPage({
                   stats={scopedStats}
                   scope={telemetryScope}
                   activeFilter={motionFilter}
-                  hasRouteScope={Boolean(activeRouteIdForStats)}
-                  onChangeScope={setTelemetryScope}
+                  hasRouteScope={Boolean(requestedRouteParam || activeRouteIdForStats)}
+                  onChangeScope={(nextScope) => {
+                    if (nextScope === 'all' && requestedRouteParam && onShowAllBuses) {
+                      onShowAllBuses();
+                      return;
+                    }
+                    setTelemetryScope(nextScope);
+                  }}
                   onSelectFilter={onChangeMotionFilter}
                   compact
                 />
@@ -516,6 +557,58 @@ export function LiveRadarPage({
             onViewportCenterChange={setViewportCenter}
           />
         </Suspense>
+
+        {/* Mode 2 / Mode 3 Unavailable Notice when selected service/bus has no live GPS */}
+        {isServiceTrackingUnavailable && (
+          <div
+            role="status"
+            className="absolute left-4 top-4 z-30 max-w-sm rounded-[14px] border border-[#E9DAC8] bg-[#FFFAF3] p-3.5 shadow-lg text-xs text-[#360B19] space-y-2.5"
+          >
+            <div>
+              <p className="font-serif text-sm font-bold text-[#41091B]">
+                {routeOverlay?.route.shortName || requestedRouteParam || requestedBusId || 'APSRTC Service'}
+              </p>
+              <p className="mt-1 font-semibold text-[#B83208]">
+                {language === 'te'
+                  ? 'ఈ సర్వీసుకు ప్రస్తుతం లైవ్ ట్రాకింగ్ అందుబాటులో లేదు.'
+                  : 'Live tracking is currently unavailable for this service.'}
+              </p>
+              {routeOverlay?.route.originStop && routeOverlay?.route.destinationStop && (
+                <p className="mt-1 text-[11px] text-[#65564F]">
+                  {routeOverlay.route.originStop} → {routeOverlay.route.destinationStop}
+                  {routeOverlay.stops.length > 0 ? ` · ${routeOverlay.stops.length} ${t(language, 'stopsShortLabel')}` : ''}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onRetryFeed}
+                className="rounded-lg border border-[#E9DAC8] bg-[#FFF8ED] px-2.5 py-1.5 font-bold text-[#3D0718] hover:border-[#B83208]"
+              >
+                {t(language, 'refreshFeedBtn')}
+              </button>
+              {(routeOverlay?.route.routeId || requestedRouteParam) && (
+                <button
+                  type="button"
+                  onClick={onOpenTransitExplorer}
+                  className="rounded-lg border border-[#E9DAC8] bg-[#FFF8ED] px-2.5 py-1.5 font-bold text-[#3D0718] hover:border-[#B83208]"
+                >
+                  {t(language, 'viewRouteStops')}
+                </button>
+              )}
+              {onShowAllBuses && (
+                <button
+                  type="button"
+                  onClick={onShowAllBuses}
+                  className="rounded-lg bg-[#B83208] px-3 py-1.5 font-bold text-white hover:bg-[#962706]"
+                >
+                  {t(language, 'scopeAllBuses')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Bottom-Left Compact Map Legend */}
         <div className={`hidden lg:block absolute z-20 ${selectedBus ? 'top-4 left-4' : 'bottom-4 left-4'}`}>

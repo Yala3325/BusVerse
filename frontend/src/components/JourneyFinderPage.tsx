@@ -12,7 +12,8 @@ import {
 import { type RefObject, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { BusPhoto } from '@/components/BusPhoto';
 import { CountrysideHero } from '@/components/CountrysideHero';
-import { fetchJourneySearch, searchStops } from '@/services/journeyApi';
+import { StopAutocomplete } from '@/components/StopAutocomplete';
+import { fetchJourneySearchProgressive, searchStops } from '@/services/journeyApi';
 import type {
   AvailabilityStatus,
   BusCategory,
@@ -29,9 +30,11 @@ import type {
   VehicleObservation,
   ViewMode,
 } from '@/types/transit';
+import { ensureStopsIndexLoaded, type EnrichedStopOption } from '@/utils/stopAutocomplete';
 import type { LiveStatistics } from '@/utils/vehicleStats';
 import { computeVerifiedArrivalCountdown } from '@/utils/arrivalCountdown';
 import { getBusAmenities, getBusBadgeColor, getBusCategory, normalizeBusType } from '@/utils/busCategories';
+import { formatGtfsClockIst } from '@/utils/formatTime';
 import { t } from '@/utils/i18n';
 import { MapControls } from './MapControls';
 import type { RadarViewportHandle } from './RadarViewport';
@@ -97,15 +100,7 @@ function getLocalTodayIso(): string {
 
 function formatClock(raw: string | null): string | null {
   if (!raw) return null;
-  const parts = raw.split(':');
-  if (parts.length < 2) return raw;
-  const hour = Number(parts[0]);
-  const min = parts[1];
-  if (!Number.isFinite(hour)) return raw;
-  if (hour >= 24) {
-    return `${String(hour % 24).padStart(2, '0')}:${min} (+1d)`;
-  }
-  return `${String(hour).padStart(2, '0')}:${min}`;
+  return formatGtfsClockIst(raw, raw);
 }
 
 function formatDuration(minutes: number | null, minUnit: string): string | null {
@@ -178,8 +173,10 @@ export function JourneyFinderPage({
   const [fromQuery, setFromQuery] = useState('');
   const [toQuery, setToQuery] = useState('');
   const [journeyDate, setJourneyDate] = useState(todayIso);
-  const [fromOptions, setFromOptions] = useState<StopSummary[]>([]);
-  const [toOptions, setToOptions] = useState<StopSummary[]>([]);
+  const [fromOptions, setFromOptions] = useState<EnrichedStopOption[]>([]);
+  const [toOptions, setToOptions] = useState<EnrichedStopOption[]>([]);
+  const [fromLoading, setFromLoading] = useState(false);
+  const [toLoading, setToLoading] = useState(false);
   const [fromDropdownAllowed, setFromDropdownAllowed] = useState(false);
   const [toDropdownAllowed, setToDropdownAllowed] = useState(false);
   const [selectedFrom, setSelectedFrom] = useState<StopSummary | null>(null);
@@ -187,6 +184,7 @@ export function JourneyFinderPage({
   const [journeys, setJourneys] = useState<JourneyOption[] | null>(null);
   const [journeyCounts, setJourneyCounts] = useState<JourneySearchCounts | null>(null);
   const [calendarReliability, setCalendarReliability] = useState<string>('single_daily_unconfirmed');
+  const [searchStage, setSearchStage] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<JourneySortKey>('earliest');
   const [resultTab, setResultTab] = useState<'direct' | 'connecting'>('direct');
   const searchAbortRef = useRef<AbortController | null>(null);
@@ -204,19 +202,27 @@ export function JourneyFinderPage({
   }>({ isInterpolated: false, isRoadMatched: false });
 
   useEffect(() => {
-    if (!fromDropdownAllowed || fromQuery.trim().length < 2 || selectedFrom?.stopName === fromQuery) {
+    void ensureStopsIndexLoaded();
+  }, []);
+
+  useEffect(() => {
+    if (!fromDropdownAllowed || fromQuery.trim().length < 1 || selectedFrom?.stopName === fromQuery) {
       setFromOptions([]);
+      setFromLoading(false);
       return;
     }
     let active = true;
+    setFromLoading(true);
     const timer = window.setTimeout(async () => {
       try {
-        const list = await searchStops(fromQuery);
+        const list = await searchStops(fromQuery, 10);
         if (active) setFromOptions(list);
       } catch {
         if (active) setFromOptions([]);
+      } finally {
+        if (active) setFromLoading(false);
       }
-    }, 180);
+    }, 60);
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -224,19 +230,23 @@ export function JourneyFinderPage({
   }, [fromQuery, fromDropdownAllowed, selectedFrom?.stopName]);
 
   useEffect(() => {
-    if (!toDropdownAllowed || toQuery.trim().length < 2 || selectedTo?.stopName === toQuery) {
+    if (!toDropdownAllowed || toQuery.trim().length < 1 || selectedTo?.stopName === toQuery) {
       setToOptions([]);
+      setToLoading(false);
       return;
     }
     let active = true;
+    setToLoading(true);
     const timer = window.setTimeout(async () => {
       try {
-        const list = await searchStops(toQuery);
+        const list = await searchStops(toQuery, 10);
         if (active) setToOptions(list);
       } catch {
         if (active) setToOptions([]);
+      } finally {
+        if (active) setToLoading(false);
       }
-    }, 180);
+    }, 60);
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -253,6 +263,7 @@ export function JourneyFinderPage({
     searchAbortRef.current = controller;
 
     setIsLoading(true);
+    setSearchStage('Finding direct buses...');
     setErrorMsg(null);
     setJourneys([]);
     setJourneyCounts(null);
@@ -270,7 +281,7 @@ export function JourneyFinderPage({
       let toStopObj = overrideTo ? null : selectedTo;
 
       if (!fromStopObj) {
-        const matches = await searchStops(cleanFrom);
+        const matches = await searchStops(cleanFrom, 5);
         if (controller.signal.aborted) return;
         if (matches.length > 0) {
           fromStopObj = matches[0];
@@ -278,7 +289,7 @@ export function JourneyFinderPage({
         }
       }
       if (!toStopObj) {
-        const matches = await searchStops(cleanTo);
+        const matches = await searchStops(cleanTo, 5);
         if (controller.signal.aborted) return;
         if (matches.length > 0) {
           toStopObj = matches[0];
@@ -303,23 +314,40 @@ export function JourneyFinderPage({
         setEndpointMarkers(null);
       }
 
-      const res = await fetchJourneySearch(
+      const res = await fetchJourneySearchProgressive(
         fromStopObj?.stopId ?? cleanFrom,
         toStopObj?.stopId ?? cleanTo,
         fromStopObj?.stopName ?? cleanFrom,
         toStopObj?.stopName ?? cleanTo,
         journeyDate,
+        {
+          onStage: (lbl) => {
+            if (!controller.signal.aborted) setSearchStage(lbl);
+          },
+          onDirectReady: (partial) => {
+            if (controller.signal.aborted) return;
+            setJourneys([...partial.directOptions, ...partial.transferOptions]);
+            setJourneyCounts(partial.counts);
+            setCalendarReliability(partial.calendarReliability || 'single_daily_unconfirmed');
+            setIsLoading(false);
+            setSearchStage('Checking live GPS & finding connecting journeys...');
+          },
+        },
         controller.signal,
       );
       if (controller.signal.aborted) return;
       setJourneys([...res.directOptions, ...res.transferOptions]);
       setJourneyCounts(res.counts);
       setCalendarReliability(res.calendarReliability || 'single_daily_unconfirmed');
+      setSearchStage(null);
     } catch (err) {
       if (controller.signal.aborted) return;
       setErrorMsg(err instanceof Error ? err.message : 'Unable to search journeys right now.');
     } finally {
-      if (!controller.signal.aborted) setIsLoading(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+        setSearchStage(null);
+      }
     }
   };
 
@@ -399,10 +427,10 @@ export function JourneyFinderPage({
 
   return (
     <div className="flex h-full flex-1 flex-col min-h-0 overflow-hidden bg-bv-bg">
-      {/* Horizontal Search Panel — strict min-w-0 grid constraints prevent 1024px overflow */}
+      {/* Horizontal Search Panel — overflow-visible ensures autocomplete dropdowns never clip */}
       <section
         aria-label={t(language, 'navJourney')}
-        className="z-30 w-full shrink-0 overflow-x-hidden border-b border-bv-border bg-bv-surface px-3 py-3 xl:px-5"
+        className="z-30 w-full shrink-0 overflow-visible border-b border-bv-border bg-bv-surface px-3 py-3 xl:px-5"
       >
         <div className="mx-auto w-full max-w-7xl min-w-0">
           <div className="grid w-full min-w-0 grid-cols-1 gap-2 md:grid-cols-[minmax(0,1fr)_36px_minmax(0,1fr)_136px_auto] xl:grid-cols-[minmax(0,1fr)_40px_minmax(0,1fr)_160px_auto] md:items-end">
@@ -413,22 +441,37 @@ export function JourneyFinderPage({
               >
                 {t(language, 'fromStopLabel')}
               </label>
-              <AutocompleteInput
+              <StopAutocomplete
                 id="jf-from-input"
+                language={language}
                 value={fromQuery}
                 placeholder={t(language, 'originStopPlaceholder')}
                 options={fromOptions}
-                onChange={(val) => {
+                isLoading={fromLoading}
+                isOpen={fromDropdownAllowed}
+                onFocusOpen={() => {
+                  void ensureStopsIndexLoaded();
+                  setFromDropdownAllowed(true);
+                }}
+                onBlurClose={() => setFromDropdownAllowed(false)}
+                onChangeValue={(val) => {
                   setFromQuery(val);
                   setSelectedFrom(null);
                   setFromDropdownAllowed(true);
                 }}
-                onSelect={(stop) => {
+                onClear={() => {
+                  setFromQuery('');
+                  setSelectedFrom(null);
+                  setFromOptions([]);
+                  setFromDropdownAllowed(true);
+                }}
+                onSelectStop={(stop) => {
                   setSelectedFrom(stop);
                   setFromQuery(stop.stopName);
                   setFromDropdownAllowed(false);
                   setFromOptions([]);
                 }}
+                compact
               />
             </div>
 
@@ -462,22 +505,37 @@ export function JourneyFinderPage({
               >
                 {t(language, 'toStopLabel')}
               </label>
-              <AutocompleteInput
+              <StopAutocomplete
                 id="jf-to-input"
+                language={language}
                 value={toQuery}
                 placeholder={t(language, 'destStopPlaceholder')}
                 options={toOptions}
-                onChange={(val) => {
+                isLoading={toLoading}
+                isOpen={toDropdownAllowed}
+                onFocusOpen={() => {
+                  void ensureStopsIndexLoaded();
+                  setToDropdownAllowed(true);
+                }}
+                onBlurClose={() => setToDropdownAllowed(false)}
+                onChangeValue={(val) => {
                   setToQuery(val);
                   setSelectedTo(null);
                   setToDropdownAllowed(true);
                 }}
-                onSelect={(stop) => {
+                onClear={() => {
+                  setToQuery('');
+                  setSelectedTo(null);
+                  setToOptions([]);
+                  setToDropdownAllowed(true);
+                }}
+                onSelectStop={(stop) => {
                   setSelectedTo(stop);
                   setToQuery(stop.stopName);
                   setToDropdownAllowed(false);
                   setToOptions([]);
                 }}
+                compact
               />
             </div>
 
@@ -577,6 +635,12 @@ export function JourneyFinderPage({
           )}
 
           {errorMsg && <ErrorBanner message={errorMsg} />}
+
+          {searchStage && (
+            <div className="rounded-lg border border-[#E9DAC8] bg-[#FFF8ED] px-3 py-1.5 text-xs font-semibold text-[#B83208]">
+              {searchStage}
+            </div>
+          )}
 
           {isLoading ? (
             <ResultCardListSkeleton count={3} />
@@ -1212,53 +1276,5 @@ function JourneyResultCard({
         )}
       </div>
     </li>
-  );
-}
-
-function AutocompleteInput({
-  id,
-  value,
-  placeholder,
-  options,
-  onChange,
-  onSelect,
-}: {
-  id: string;
-  value: string;
-  placeholder: string;
-  options: StopSummary[];
-  onChange: (val: string) => void;
-  onSelect: (stop: StopSummary) => void;
-}) {
-  return (
-    <div className="relative">
-      <input
-        id={id}
-        name={id}
-        type="text"
-        autoComplete="off"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        aria-label={placeholder}
-        className="h-10 w-full rounded-lg border border-bv-border bg-bv-bg px-3 text-xs sm:text-sm text-bv-text placeholder:text-bv-muted focus:border-[#B83208] focus:bg-bv-surface focus:outline-none"
-      />
-      {options.length > 0 && (
-        <ul className="absolute left-0 right-0 top-11 z-50 max-h-56 overflow-y-auto divide-y divide-bv-border rounded-lg border border-bv-border bg-bv-surface shadow-xl">
-          {options.map((stop) => (
-            <li key={stop.stopId}>
-              <button
-                type="button"
-                onClick={() => onSelect(stop)}
-                className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-bv-bg"
-              >
-                <span className="font-semibold text-bv-text">{stop.stopName}</span>
-                <span className="text-[10px] text-bv-muted">{t('en', 'busStopLabel')}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 }

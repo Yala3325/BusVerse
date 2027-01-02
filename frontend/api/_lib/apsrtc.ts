@@ -13,8 +13,8 @@ export const APPROVED_UPSTREAM_URLS = {
 
 export const PROVIDER_ATTRIBUTION =
   'APSRTC Live Track via reclaim.city (ODbL v1.0 / DbCL v1.0)';
-export const CACHE_TTL_SECONDS = 30;
-export const STALE_REVALIDATE_SECONDS = 60;
+export const CACHE_TTL_SECONDS = 20;
+export const STALE_REVALIDATE_SECONDS = 25;
 export const EDGE_CACHE_HEADER = `public, s-maxage=${CACHE_TTL_SECONDS}, stale-while-revalidate=${STALE_REVALIDATE_SECONDS}`;
 
 const FRESH_THRESHOLD_SEC = 180;
@@ -903,7 +903,58 @@ export async function getLiveVehiclesSnapshot(): Promise<{
       warmVehiclesSnapshot = { envelope, storedAtMs: Date.now() };
       return { httpStatus: 200, cacheHeader: EDGE_CACHE_HEADER, envelope };
     } catch (primaryErr) {
-      // Authorized failover to REST API sample only if primary failed
+      // BUG-02 fix: if we already hold a healthy recent primary snapshot (<=20 min), preserve all
+      // ~6,400 vehicles with re-evaluated timestamps instead of dropping live count to ~384 failover sample!
+      const errCode = primaryErr instanceof UpstreamHttpError ? primaryErr.code : 'upstream_error';
+      const errMsg =
+        primaryErr instanceof Error ? primaryErr.message : 'Upstream APSRTC feed unavailable.';
+
+      if (
+        warmVehiclesSnapshot &&
+        warmVehiclesSnapshot.envelope.vehicles.length >= 1000 &&
+        Date.now() - warmVehiclesSnapshot.storedAtMs <= 1_200_000
+      ) {
+        const prev = warmVehiclesSnapshot.envelope;
+        const cacheAgeSec = Math.max(1, Math.round((Date.now() - warmVehiclesSnapshot.storedAtMs) / 1000));
+        const updatedVehicles = prev.vehicles.map((v) => ({
+          ...v,
+          freshness: classifyFreshness(
+            parseEpochSeconds(v.observedAt),
+            nowEpoch,
+            v.latitude !== null && v.longitude !== null,
+          ),
+        }));
+        const fresh = updatedVehicles.filter((v) => v.freshness === 'fresh').length;
+        const stale = updatedVehicles.filter((v) => v.freshness === 'stale').length;
+        const unavailable = updatedVehicles.length - fresh - stale;
+
+        const degradedEnvelope: LiveVehiclesEnvelope = {
+          status: {
+            ...prev.status,
+            state: 'degraded',
+            activeSource: 'cache',
+            usingCachedSnapshot: true,
+            fetchedAt: nowIso,
+            cacheAgeSeconds: cacheAgeSec,
+            dataFreshness: fresh > 0 ? 'fresh' : stale > 0 ? 'stale' : 'unavailable',
+            lastCheckedAt: nowIso,
+            freshVehicleCount: fresh,
+            staleVehicleCount: stale,
+            unavailableVehicleCount: unavailable,
+            lastErrorCode: errCode,
+            message: `Upstream APSRTC feed temporarily interrupted (${errCode}). Serving last known locations.`,
+          },
+          vehicles: updatedVehicles,
+        };
+        return {
+          httpStatus: 200,
+          cacheHeader: 'no-store, max-age=0',
+          envelope: degradedEnvelope,
+        };
+      }
+
+      // Cold-start fallback: use Reclaim REST sample ONLY when no healthy primary warm cache exists,
+      // and never edge-cache it long-term.
       try {
         const restRaw = await fetchJsonStrict(APPROVED_UPSTREAM_URLS.restFailover, 0);
         const fbEnvelope = normalizeRestFailover(
@@ -913,49 +964,9 @@ export async function getLiveVehiclesSnapshot(): Promise<{
           nowEpoch,
         );
         fbEnvelope.status.payloadBytes = new TextEncoder().encode(JSON.stringify(fbEnvelope)).length;
-        return { httpStatus: 200, cacheHeader: EDGE_CACHE_HEADER, envelope: fbEnvelope };
+        return { httpStatus: 200, cacheHeader: 'public, s-maxage=10, stale-while-revalidate=10', envelope: fbEnvelope };
       } catch {
-        // Both failed: return warm-instance preserved snapshot cleanly (no-store) or honest 503
-        const errCode = primaryErr instanceof UpstreamHttpError ? primaryErr.code : 'upstream_error';
-        const errMsg =
-          primaryErr instanceof Error ? primaryErr.message : 'Upstream APSRTC feed unavailable.';
-
-        if (warmVehiclesSnapshot && Date.now() - warmVehiclesSnapshot.storedAtMs <= 1_800_000) {
-          const prev = warmVehiclesSnapshot.envelope;
-          const cacheAgeSec = Math.max(1, Math.round((Date.now() - warmVehiclesSnapshot.storedAtMs) / 1000));
-          const updatedVehicles = prev.vehicles.map((v) => ({
-            ...v,
-            freshness: classifyFreshness(parseEpochSeconds(v.observedAt), nowEpoch, v.latitude !== null && v.longitude !== null),
-          }));
-          const fresh = updatedVehicles.filter((v) => v.freshness === 'fresh').length;
-          const stale = updatedVehicles.filter((v) => v.freshness === 'stale').length;
-          const unavailable = updatedVehicles.length - fresh - stale;
-
-          const degradedEnvelope: LiveVehiclesEnvelope = {
-            status: {
-              ...prev.status,
-              state: 'degraded',
-              activeSource: 'cache',
-              usingCachedSnapshot: true,
-              fetchedAt: nowIso,
-              cacheAgeSeconds: cacheAgeSec,
-              dataFreshness: fresh > 0 ? 'fresh' : stale > 0 ? 'stale' : 'unavailable',
-              lastCheckedAt: nowIso,
-              freshVehicleCount: fresh,
-              staleVehicleCount: stale,
-              unavailableVehicleCount: unavailable,
-              lastErrorCode: errCode,
-              message: `Upstream APSRTC feed temporarily interrupted (${errCode}). Serving last known locations.`,
-            },
-            vehicles: updatedVehicles,
-          };
-          return {
-            httpStatus: 200,
-            cacheHeader: 'no-store, max-age=0',
-            envelope: degradedEnvelope,
-          };
-        }
-
+        // Both failed: honest 503
         const httpStatus = primaryErr instanceof UpstreamHttpError ? primaryErr.status : 503;
         return {
           httpStatus,

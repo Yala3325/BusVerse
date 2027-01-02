@@ -261,6 +261,7 @@ async def journey_search(
     to_name: str | None = Query(default=None),
     journey_date: str | None = Query(default=None, description="Optional YYYY-MM-DD journey date"),
     only_upcoming: bool = Query(default=True),
+    include_transfers: bool = Query(default=True),
     limit: int = Query(default=20, ge=1, le=40),
     debug: bool = Query(default=False),
 ) -> JourneySearchResponse:
@@ -284,7 +285,7 @@ async def journey_search(
             trip_updates_index=tu_index,
             limit=limit,
             only_upcoming=only_upcoming,
-            include_transfers=True,
+            include_transfers=include_transfers,
             include_diagnostics=include_diag,
         )
 

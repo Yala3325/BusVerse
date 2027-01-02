@@ -1,4 +1,8 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { FallbackRasterMap } from '@/components/FallbackRasterMap';
+import { SanchariYatraLogo } from '@/components/SanchariYatraLogo';
 import { reevaluateSnapshotFreshness } from '@/hooks/useLiveVehicles';
 import {
   getAsiaKolkataTodayIso,
@@ -36,12 +40,20 @@ import { getCategoryLabel, t, type TranslationKey } from '@/utils/i18n';
 import { computeTripProgress, computeRouteArcLengths, matchPointToRoute, splitRouteAtDistance } from '@/utils/roadMatch';
 import {
   filterVehicles,
+  filterVehiclesForSelectedRoute,
   filterVehiclesWithinRange,
   isAvailableVehicle,
   isEligibleLiveVehicle,
 } from '@/utils/vehicleFilters';
 import { getOrderedMapStyles } from '@/utils/mapConfig';
 import { computeVerifiedArrivalCountdown } from '@/utils/arrivalCountdown';
+import {
+  computeGpsAgeSeconds,
+  formatGtfsClockIst,
+  formatIstTime,
+  parseAbsoluteTimestampMs,
+} from '@/utils/formatTime';
+import { searchIndexedStops, type EnrichedStopOption } from '@/utils/stopAutocomplete';
 import {
   calculateLiveStatistics,
   DEFAULT_FRESH_THRESHOLD_SEC,
@@ -1009,5 +1021,99 @@ describe('Sanchari Yatra core frontend utilities', () => {
       acOnly: true,
     });
     expect(acFiltered.map((v) => v.vehicleId)).toEqual(['v_fresh_moving']);
+  });
+
+  it('normalizes timestamps into strict IST across Unix s/ms/ISO offsets and formats GTFS >24:00:00 (BUG-05)', () => {
+    const unixSec = 1767093310; // 2025-12-30T11:15:10Z -> 16:45:10 IST (4:45:10 pm IST)
+    const unixMs = unixSec * 1000;
+    const isoUtc = '2025-12-30T11:15:10Z';
+    const isoOffset = '2025-12-30T06:15:10-05:00';
+
+    expect(parseAbsoluteTimestampMs(unixSec)).toBe(unixMs);
+    expect(parseAbsoluteTimestampMs(unixMs)).toBe(unixMs);
+    expect(parseAbsoluteTimestampMs(isoUtc)).toBe(unixMs);
+    expect(parseAbsoluteTimestampMs(isoOffset)).toBe(unixMs);
+    expect(parseAbsoluteTimestampMs('invalid')).toBeNull();
+    expect(computeGpsAgeSeconds(unixSec + 600, unixMs)).toBeNull(); // future timestamp rejected
+
+    // Must consistently display 04:45:10 pm regardless of browser/host timezone
+    const formatted = formatIstTime(unixSec, true).toLowerCase();
+    expect(formatted).toContain('4:45:10');
+    expect(formatted).toContain('pm');
+
+    expect(formatGtfsClockIst('25:15:00')).toBe('01:15 (+1d)');
+    expect(formatGtfsClockIst('07:05:00')).toBe('07:05');
+  });
+
+  it('isolates /live?route=<id> strictly to matching vehicles and preserves store against partial failover drops (BUG-02 & BUG-03)', () => {
+    const store = new NormalizedVehicleStore();
+    const baseMs = Date.UTC(2026, 11, 30, 10, 0, 0);
+    const fullFleet: VehicleObservation[] = [
+      { ...SAMPLE_VEHICLES[0], vehicleId: 'veh_1', routeId: 'r_cdp_kld', serviceNumber: 'CDP2', observedAt: new Date(baseMs - 10_000).toISOString() },
+      { ...SAMPLE_VEHICLES[0], vehicleId: 'veh_2', routeId: 'r_other', serviceNumber: '9999', observedAt: new Date(baseMs - 15_000).toISOString() },
+      { ...SAMPLE_VEHICLES[0], vehicleId: 'veh_3', routeId: 'r_vja_tpt', serviceNumber: '8888', observedAt: new Date(baseMs - 20_000).toISOString() },
+    ];
+    store.ingest(fullFleet, { nowMs: baseMs });
+    expect(store.getAll()).toHaveLength(3);
+
+    // Partial failover batch (preserveUnmentioned: true) must NOT discard veh_2 & veh_3
+    store.ingest(
+      [{ ...SAMPLE_VEHICLES[0], vehicleId: 'veh_1', observedAt: new Date(baseMs + 20_000).toISOString() }],
+      { nowMs: baseMs + 20_000, preserveUnmentioned: true },
+    );
+    expect(store.getAll()).toHaveLength(3);
+
+    // Route-specific mode (/live?route=CDP2) must return 0 when no vehicles match CDP2 (never 4,654 statewide buses)
+    const noMatch = filterVehiclesForSelectedRoute(fullFleet, 'UNCONFIRMED_999', null, null);
+    expect(noMatch).toHaveLength(0);
+
+    // When CDP2 matches routeId or exact serviceNumber cleanly, return only CDP2
+    const cdpOnly = filterVehiclesForSelectedRoute(fullFleet, 'CDP2', null, null);
+    expect(cdpOnly.map((v) => v.vehicleId)).toEqual(['veh_1']);
+  });
+
+  it('matches APSRTC stops from first character with Telugu names, spelling aliases, and controlled typo tolerance (BUG-07)', () => {
+    const sampleStops: EnrichedStopOption[] = [
+      { stopId: '6021', stopName: 'Kadapa', latitude: 14.46, longitude: 78.83, distanceKm: null, teluguName: 'కడప', district: 'YSR Kadapa' },
+      { stopId: '6360', stopName: 'Kambadur', latitude: 14.34, longitude: 77.22, distanceKm: null, teluguName: 'కంబదూరు', district: 'Anantapur' },
+      { stopId: '6361', stopName: 'Kalyandurgam', latitude: 14.55, longitude: 77.10, distanceKm: null, teluguName: 'కళ్యాణదుర్గం', district: 'Anantapur' },
+      { stopId: '6100', stopName: 'Kadiri', latitude: 14.11, longitude: 78.16, distanceKm: null, teluguName: 'కదిరి' },
+      { stopId: '6200', stopName: 'Kakinada', latitude: 16.96, longitude: 82.23, distanceKm: null, teluguName: 'కాకినాడ' },
+      { stopId: '6210', stopName: 'Kanigiri', latitude: 15.40, longitude: 79.51, distanceKm: null },
+    ];
+
+    expect(searchIndexedStops('K', sampleStops, 10).length).toBeGreaterThanOrEqual(5);
+    expect(searchIndexedStops('Ka', sampleStops, 10).map((s) => s.stopName)).toContain('Kambadur');
+    expect(searchIndexedStops('Kad', sampleStops, 10).map((s) => s.stopName)).toEqual(['Kadapa', 'Kadiri']);
+    expect(searchIndexedStops('Cuddapah', sampleStops, 10)[0].stopName).toBe('Kadapa');
+    expect(searchIndexedStops('Kamabadur', sampleStops, 10)[0].stopName).toBe('Kambadur');
+    expect(searchIndexedStops('కడప', sampleStops, 10)[0].stopName).toBe('Kadapa');
+    expect(searchIndexedStops('కంబదూరు', sampleStops, 10)[0].stopName).toBe('Kambadur');
+    expect(searchIndexedStops('XyzNonExistentStop', sampleStops, 10)).toHaveLength(0);
+  });
+
+  it('renders all Logo 02 SanchariYatraLogo variants and FallbackRasterMap (Phase 2 & BUG-01)', () => {
+    expect(renderToStaticMarkup(createElement(SanchariYatraLogo, { variant: 'full' }))).toContain('Your Travel Companion');
+    expect(renderToStaticMarkup(createElement(SanchariYatraLogo, { variant: 'compact' }))).toContain('Yatra');
+    expect(renderToStaticMarkup(createElement(SanchariYatraLogo, { variant: 'icon' }))).toContain('<svg');
+    expect(renderToStaticMarkup(createElement(SanchariYatraLogo, { variant: 'dark' }))).toContain('#FFF8ED');
+    expect(renderToStaticMarkup(createElement(SanchariYatraLogo, { variant: 'loading', language: 'te' }))).toContain('సంచారి');
+
+    // Interactive raster fallback map mounts clean non-WebGL OSM view & bus markers (BUG-01)
+    const fallbackHtml = renderToStaticMarkup(
+      createElement(FallbackRasterMap, {
+        language: 'en',
+        theme: 'light',
+        vehicles: SAMPLE_VEHICLES,
+        selectedVehicleId: 'v1',
+        routeOverlay: null,
+        isFollowing: false,
+        onSelectVehicle: () => {},
+        onStopFollowing: () => {},
+        onClearRouteOverlay: () => {},
+      }),
+    );
+    expect(fallbackHtml).toContain('tile.openstreetmap.org');
+    expect(fallbackHtml).toContain('ICP2');
   });
 });

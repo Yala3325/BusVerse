@@ -21,6 +21,7 @@ import {
   getGPSStatus,
   normalizeBusType,
 } from '@/utils/busCategories';
+import { formatGpsAgeIst, formatGtfsClockIst } from '@/utils/formatTime';
 import { t } from '@/utils/i18n';
 import { computeRouteArcLengths, computeTripProgress, haversineMeters } from '@/utils/roadMatch';
 
@@ -41,23 +42,11 @@ interface MobileBusDetailsPageProps {
 }
 
 function formatGpsTimestamp(iso: string | null, unknown: string): string {
-  if (!iso) return unknown;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return unknown;
-  const ageSec = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000));
-  const ageStr = ageSec < 60 ? `${ageSec}s ago` : `${Math.round(ageSec / 60)}m ago`;
-  return `${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} (${ageStr})`;
+  return formatGpsAgeIst(iso, 'en', unknown);
 }
 
 function formatGtfsClock(raw: string | null, unknown: string): string {
-  if (!raw) return unknown;
-  const parts = raw.split(':');
-  if (parts.length < 2) return raw;
-  const h = Number(parts[0]);
-  const m = parts[1];
-  if (!Number.isFinite(h)) return raw;
-  if (h >= 24) return `${String(h % 24).padStart(2, '0')}:${m} (+1d)`;
-  return `${String(h).padStart(2, '0')}:${m}`;
+  return formatGtfsClockIst(raw, unknown);
 }
 
 function parseClockMins(raw: string | null): number | null {

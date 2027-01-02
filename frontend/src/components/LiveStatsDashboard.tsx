@@ -1,5 +1,6 @@
 import { Clock } from 'lucide-react';
 import type { Language } from '@/types/transit';
+import { formatIstTime } from '@/utils/formatTime';
 import { t } from '@/utils/i18n';
 import type { LiveStatistics, VehicleMotionStatus } from '@/utils/vehicleStats';
 
@@ -15,18 +16,6 @@ interface LiveStatsDashboardProps {
   onChangeScope?: (scope: TelemetryScope) => void;
   onSelectFilter?: (filter: MotionCounterFilter) => void;
   compact?: boolean;
-}
-
-function formatClockIso(iso: string | null): string | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return new Intl.DateTimeFormat('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).format(d);
 }
 
 /**
@@ -45,7 +34,8 @@ export function LiveStatsDashboard({
   onSelectFilter,
   compact = false,
 }: LiveStatsDashboardProps) {
-  const updatedText = formatClockIso(stats.lastSuccessfulFetch ?? stats.lastFeedUpdate);
+  const updatedRaw = stats.lastSuccessfulFetch ?? stats.lastFeedUpdate;
+  const updatedText = updatedRaw ? formatIstTime(updatedRaw, true, '') || null : null;
 
   const counters: Array<{
     id: MotionCounterFilter;

@@ -41,7 +41,6 @@ export function CountrysideHero({ language, compact = false }: CountrysideHeroPr
             }
             width={1400}
             height={1000}
-            fetchPriority="high"
             decoding="async"
             onError={() => setImageReady(false)}
             className="block w-full h-auto aspect-[7/5] object-cover object-center"
