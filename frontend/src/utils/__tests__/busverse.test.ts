@@ -1114,11 +1114,20 @@ describe('Sanchari Yatra core frontend utilities', () => {
     expect(searchIndexedStops('XyzNonExistentStop', sampleStops, 10)).toHaveLength(0);
   });
 
-  it('renders all Logo 02 SanchariYatraLogo variants and FallbackRasterMap (Phase 2 & BUG-01)', () => {
-    expect(renderToStaticMarkup(createElement(SanchariYatraLogo, { variant: 'full' }))).toContain('Your Travel Companion');
-    expect(renderToStaticMarkup(createElement(SanchariYatraLogo, { variant: 'compact' }))).toContain('Yatra');
+  it('renders approved horizontal SanchariYatraLogo header component and FallbackRasterMap', () => {
+    const fullHtml = renderToStaticMarkup(createElement(SanchariYatraLogo, { variant: 'full' }));
+    expect(fullHtml).toContain('sanchari-yatra-header-logo.webp?v=1');
+    expect(fullHtml).toContain('sanchari-yatra-header-logo.png?v=1');
+    expect(fullHtml).toContain('sanchari-header-logo');
+
+    const compactHtml = renderToStaticMarkup(createElement(SanchariYatraLogo, { variant: 'compact' }));
+    expect(compactHtml).toContain('alt="Sanchari Yatra"');
+    expect(compactHtml).toContain('width="1921"');
+
+    const darkHtml = renderToStaticMarkup(createElement(SanchariYatraLogo, { variant: 'dark' }));
+    expect(darkHtml).toContain('sanchari-yatra-header-logo-dark.webp?v=1');
+
     expect(renderToStaticMarkup(createElement(SanchariYatraLogo, { variant: 'icon' }))).toContain('<svg');
-    expect(renderToStaticMarkup(createElement(SanchariYatraLogo, { variant: 'dark' }))).toContain('#FFF8ED');
     expect(renderToStaticMarkup(createElement(SanchariYatraLogo, { variant: 'loading', language: 'te' }))).toContain('సంచారి');
 
     // Interactive raster fallback map mounts clean non-WebGL OSM view & bus markers (BUG-01)

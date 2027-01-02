@@ -86,22 +86,22 @@ export function MobileHeader({
 
   return (
     <>
-      <header className="sticky top-0 z-40 flex h-[60px] w-full shrink-0 items-center justify-between gap-2 border-b border-[#E9DAC8] bg-[#FFF9F0] px-3 sm:px-4 text-[#41091B] shadow-sm dark:border-bv-border dark:bg-bv-surface dark:text-bv-text">
+      <header className="sanchari-mobile-header sticky top-0 z-40 flex w-full shrink-0 items-center justify-between gap-1.5 border-b border-[#E9DAC8] bg-[#FFF9F0] text-[#41091B] shadow-sm dark:border-bv-border dark:bg-bv-surface dark:text-bv-text">
         <button
           type="button"
           onClick={() => onNavigate('/')}
           aria-label="Sanchari Yatra Home"
-          className="flex min-h-[44px] max-w-[65%] min-w-0 items-center text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83208] rounded-lg"
+          className="sanchari-header-brand min-h-[44px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83208] rounded-lg"
         >
           <BrandLogo language={language} theme={theme} compact />
         </button>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           <button
             type="button"
             onClick={onToggleLanguage}
             aria-label="Switch language"
-            className="inline-flex h-11 items-center gap-1 rounded-[12px] border border-[#E9DAC8] bg-[#FFFAF3] px-2.5 text-xs font-bold text-[#B83208] hover:border-[#B83208] dark:border-bv-border dark:bg-bv-bg dark:text-[#F4A261]"
+            className="inline-flex h-10 sm:h-11 items-center gap-1 rounded-[12px] border border-[#E9DAC8] bg-[#FFFAF3] px-2 sm:px-2.5 text-[11px] sm:text-xs font-bold text-[#B83208] hover:border-[#B83208] dark:border-bv-border dark:bg-bv-bg dark:text-[#F4A261]"
           >
             <Languages className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{language === 'en' ? 'తెలుగు' : 'EN'}</span>
@@ -112,7 +112,7 @@ export function MobileHeader({
             onClick={() => setMenuOpen((prev) => !prev)}
             aria-expanded={menuOpen}
             aria-label="Open menu"
-            className="flex h-11 w-11 items-center justify-center rounded-[12px] text-[#41091B] hover:bg-[#FCE1D6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83208] dark:text-[#FFF9F0] dark:hover:bg-white/10"
+            className="flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-[12px] text-[#41091B] hover:bg-[#FCE1D6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83208] dark:text-[#FFF9F0] dark:hover:bg-white/10"
           >
             {menuOpen ? (
               <X className="h-6 w-6" aria-hidden="true" />
@@ -125,13 +125,13 @@ export function MobileHeader({
 
       {menuOpen && (
         <div
-          className="fixed inset-0 top-[62px] z-50 flex flex-col bg-black/40"
+          className="fixed inset-0 top-[56px] min-[360px]:top-[60px] min-[390px]:top-[64px] min-[431px]:top-[66px] md:top-[68px] z-50 flex flex-col bg-black/40"
           onClick={() => setMenuOpen(false)}
         >
           <nav
             aria-label="Mobile navigation menu"
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[calc(100dvh-62px)] w-full overflow-y-auto border-b border-bv-border bg-bv-surface px-4 py-3 shadow-xl space-y-1"
+            className="max-h-[calc(100dvh-60px)] w-full overflow-y-auto border-b border-bv-border bg-bv-surface px-4 py-3 shadow-xl space-y-1"
           >
             {navItems.map(({ id, to, label, icon: Icon }, idx) => {
               const isActive =

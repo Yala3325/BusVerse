@@ -154,3 +154,115 @@ textarea {
 .bv-cyan-halo-pulse {
   animation: bvSelectedHaloPulse 2.2s ease-in-out infinite;
 }
+
+/* Official Sanchari Yatra Header Logo & Responsive Header Sizing */
+.sanchari-mobile-header {
+  height: 60px;
+  padding-inline: 12px;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.sanchari-desktop-header {
+  height: 72px;
+  padding-inline: 16px;
+}
+
+@media (min-width: 1280px) {
+  .sanchari-desktop-header {
+    padding-inline: 24px;
+  }
+}
+
+.sanchari-header-brand {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-shrink: 1;
+  min-width: 0;
+  text-decoration: none;
+}
+
+.sanchari-header-brand picture {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.sanchari-header-logo {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: clamp(165px, 50vw, 250px);
+  max-height: 58px;
+  object-fit: contain;
+  object-position: left center;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (max-width: 359px) {
+  .sanchari-mobile-header {
+    height: 56px;
+    padding-inline: 10px;
+  }
+
+  .sanchari-header-logo {
+    max-width: 170px;
+    max-height: 42px;
+  }
+}
+
+@media (min-width: 360px) and (max-width: 389px) {
+  .sanchari-mobile-header {
+    height: 60px;
+    padding-inline: 12px;
+  }
+
+  .sanchari-header-logo {
+    max-width: 195px;
+    max-height: 46px;
+  }
+}
+
+@media (min-width: 390px) and (max-width: 430px) {
+  .sanchari-mobile-header {
+    height: 64px;
+    padding-inline: 14px;
+  }
+
+  .sanchari-header-logo {
+    max-width: 215px;
+    max-height: 50px;
+  }
+}
+
+@media (min-width: 431px) and (max-width: 767px) {
+  .sanchari-mobile-header {
+    height: 66px;
+    padding-inline: 16px;
+  }
+
+  .sanchari-header-logo {
+    max-width: 235px;
+    max-height: 52px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .sanchari-mobile-header {
+    height: 68px;
+    padding-inline: 20px;
+  }
+
+  .sanchari-header-logo {
+    max-width: 245px;
+    max-height: 54px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .sanchari-header-logo {
+    max-width: clamp(195px, 20vw, 250px);
+    max-height: 58px;
+  }
+}

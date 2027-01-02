@@ -64,11 +64,12 @@ export function TopNavbar({
   ];
 
   return (
-    <header className="sticky top-0 z-40 flex h-16 w-full shrink-0 items-center justify-between gap-1.5 xl:gap-2 border-b border-[#E9DAC8] bg-[#FFF9F0] px-2.5 xl:px-6 text-[#360B19] shadow-sm dark:border-bv-border dark:bg-bv-surface dark:text-bv-text">
+    <header className="sanchari-desktop-header sticky top-0 z-40 flex w-full shrink-0 items-center justify-between gap-2 border-b border-[#E9DAC8] bg-[#FFF9F0] text-[#360B19] shadow-sm dark:border-bv-border dark:bg-bv-surface dark:text-bv-text">
       <button
         type="button"
         onClick={() => onSelectTab('journey')}
-        className="min-w-0 shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83208] rounded-lg"
+        aria-label="Sanchari Yatra Home"
+        className="sanchari-header-brand min-h-[44px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B83208] rounded-lg"
       >
         <BrandLogo language={language} theme={theme} />
       </button>
