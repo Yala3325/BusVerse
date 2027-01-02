@@ -14,11 +14,24 @@
       "destination": "https://busverse-api-wizq.onrender.com/ready"
     },
     {
-      "source": "/((?!api/|health$|ready$|assets/|icons/|manifest\\.webmanifest|registerSW\\.js|sw\\.js|workbox-).*)",
+      "source": "/((?!api/|health$|ready$|assets/|branding/|data/|images/|vehicles/|favicon\\.ico|favicon-|apple-touch-icon|og-image\\.png|manifest\\.webmanifest|registerSW\\.js|sw\\.js|workbox-).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
+    {
+      "source": "/manifest.webmanifest",
+      "headers": [
+        { "key": "Content-Type", "value": "application/manifest+json; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/(favicon\\.ico|favicon-.*\\.png|apple-touch-icon.*\\.png|branding/.*\\.png)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400, must-revalidate" }
+      ]
+    },
     {
       "source": "/(.*)",
       "headers": [

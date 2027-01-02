@@ -1,8 +1,16 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { InstallAppSheet } from '@/components/InstallAppSheet';
 import { FallbackRasterMap } from '@/components/FallbackRasterMap';
+import { isIosSafariBrowser, isStandaloneInstalled } from '@/hooks/usePwaInstall';
 import { SanchariYatraLogo } from '@/components/SanchariYatraLogo';
+import {
+  markEntrySplashSeen,
+  shouldShowEntrySplash,
+  SPLASH_SESSION_KEY,
+  SplashScreen,
+} from '@/components/SplashScreen';
 import { reevaluateSnapshotFreshness } from '@/hooks/useLiveVehicles';
 import {
   getAsiaKolkataTodayIso,
@@ -1285,5 +1293,40 @@ describe('Sanchari Yatra core frontend utilities', () => {
     } finally {
       failFetch.mockRestore();
     }
+  });
+
+  it('renders official Sanchari Yatra SplashScreen artwork and tracks sessionStorage flag cleanly', () => {
+    expect(SPLASH_SESSION_KEY).toBe('sanchari_yatra_splash_seen');
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.removeItem(SPLASH_SESSION_KEY);
+      expect(shouldShowEntrySplash()).toBe(true);
+      markEntrySplashSeen();
+      expect(shouldShowEntrySplash()).toBe(false);
+    }
+
+    const html = renderToStaticMarkup(createElement(SplashScreen, { onComplete: () => {} }));
+    expect(html).toContain('sanchari-yatra-splash-emblem.webp');
+    expect(html).toContain('sanchari-yatra-splash-wordmark.webp');
+    expect(html).toContain('g3-solutions-logo.webp');
+    expect(html).toContain('sanchari-yatra-splash-countryside.webp');
+    expect(html).toContain('Powered by G³ Solutions');
+  });
+
+  it('renders PWA iOS install instructional bottom sheet & standalone detection safely', () => {
+    expect(typeof isStandaloneInstalled()).toBe('boolean');
+    expect(typeof isIosSafariBrowser()).toBe('boolean');
+    const closed = renderToStaticMarkup(
+      createElement(InstallAppSheet, { open: false, language: 'en', onClose: () => {} }),
+    );
+    expect(closed).toBe('');
+
+    const openHtml = renderToStaticMarkup(
+      createElement(InstallAppSheet, { open: true, language: 'en', onClose: () => {} }),
+    );
+    expect(openHtml).toContain('Add Sanchari Yatra to your Home Screen');
+    expect(openHtml).toContain('Step 1: Tap the Share button.');
+    expect(openHtml).toContain('Step 2: Select Add to Home Screen.');
+    expect(openHtml).toContain('Step 3: Tap Add.');
+    expect(openHtml).toContain('/apple-touch-icon.png?v=2');
   });
 });

@@ -5,15 +5,18 @@ import {
   type ReactNode,
   Suspense,
   lazy,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import { AttributionModal } from '@/components/AttributionModal';
+import { InstallAppSheet } from '@/components/InstallAppSheet';
 import { JourneyFinderPage } from '@/components/JourneyFinderPage';
 import { LiveRadarPage } from '@/components/LiveRadarPage';
 import type { RadarViewportHandle } from '@/components/RadarViewport';
+import { SplashScreen, shouldShowEntrySplash } from '@/components/SplashScreen';
 import { LoadingSkeleton } from '@/components/StateViews';
 import { TopNavbar } from '@/components/TopNavbar';
 import { MobileHeader } from '@/components/mobile/MobileHeader';
@@ -53,6 +56,7 @@ import {
   useIsDesktop,
   useMobileRouter,
 } from '@/hooks/useMobileRouter';
+import { usePwaInstall } from '@/hooks/usePwaInstall';
 import { useRecentSearches } from '@/hooks/useRecentSearches';
 import { useSavedItems } from '@/hooks/useSavedItems';
 import { useTheme } from '@/hooks/useTheme';
@@ -98,7 +102,12 @@ class Scene3DErrorBoundary extends Component<
  *   map-free countryside hero homepage (/), History API navigation, and zero bottom navigation bar.
  */
 export function App() {
+  const [showSplash, setShowSplash] = useState<boolean>(() => shouldShowEntrySplash());
+  const handleSplashComplete = useCallback(() => {
+    setShowSplash(false);
+  }, []);
   const isDesktop = useIsDesktop();
+  const pwaInstall = usePwaInstall();
   const { route: mobileRoute, navigate: mobileNavigate, goBack: mobileGoBack } = useMobileRouter();
   const [theme, toggleTheme] = useTheme();
   const [language, toggleLanguage] = useLanguage();
@@ -696,12 +705,15 @@ export function App() {
 
     return (
       <MotionConfig reducedMotion="user">
+        {showSplash && <SplashScreen onComplete={handleSplashComplete} />}
         <div className="min-h-dvh w-full bg-bv-bg text-bv-text">
           <MobileHeader
             language={language}
             theme={theme}
             activePage={mobileRoute.page}
             savedCount={savedItems.length}
+            showInstallOption={pwaInstall.showInstallOption}
+            onInstallApp={() => void pwaInstall.triggerInstall()}
             onNavigate={(to) => mobileNavigate(to)}
             onToggleLanguage={toggleLanguage}
           />
@@ -988,6 +1000,11 @@ export function App() {
             isOpen={attributionOpen}
             onClose={() => setAttributionOpen(false)}
           />
+          <InstallAppSheet
+            open={pwaInstall.iosSheetOpen}
+            language={language}
+            onClose={pwaInstall.closeIosSheet}
+          />
         </div>
       </MotionConfig>
     );
@@ -996,6 +1013,7 @@ export function App() {
   // Desktop (>=1024px) Experience — Preserved Intact
   return (
     <MotionConfig reducedMotion="user">
+      {showSplash && <SplashScreen onComplete={handleSplashComplete} />}
       <div className="flex h-dvh w-full flex-col overflow-hidden bg-bv-bg text-bv-text">
         <TopNavbar
           language={language}
@@ -1008,6 +1026,8 @@ export function App() {
           nextReconnectInSec={nextReconnectInSec}
           onRetryFeed={() => void refreshNow()}
           savedCount={savedItems.length}
+          canInstallApp={pwaInstall.canPromptNative}
+          onInstallApp={() => void pwaInstall.triggerInstall()}
           onSelectTab={(tab) => {
             setCoach3DOpen(false);
             setActiveTab(tab);

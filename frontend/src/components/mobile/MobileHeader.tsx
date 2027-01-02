@@ -1,6 +1,7 @@
 import {
   Bookmark,
   Compass,
+  Download,
   History,
   Home,
   Info,
@@ -21,6 +22,8 @@ interface MobileHeaderProps {
   theme?: ThemeMode;
   activePage: MobilePageKind;
   savedCount: number;
+  showInstallOption?: boolean;
+  onInstallApp?: () => void;
   onNavigate: (to: string) => void;
   onToggleLanguage: () => void;
 }
@@ -34,6 +37,8 @@ export function MobileHeader({
   theme = 'light',
   activePage,
   savedCount,
+  showInstallOption = false,
+  onInstallApp,
   onNavigate,
   onToggleLanguage,
 }: MobileHeaderProps) {
@@ -156,7 +161,23 @@ export function MobileHeader({
               );
             })}
 
-            <div className="pt-2 border-t border-bv-border">
+            <div className="pt-2 border-t border-bv-border space-y-2">
+              {showInstallOption && onInstallApp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onInstallApp();
+                  }}
+                  className="flex min-h-[44px] w-full items-center gap-3 rounded-[12px] border border-[#B83208]/30 bg-[#FFF9F0] px-3 text-[15px] font-bold text-[#B83208] hover:bg-[#FCE1D6]"
+                >
+                  <Download className="h-4 w-4 shrink-0 text-[#B83208]" aria-hidden="true" />
+                  <span>
+                    {language === 'te' ? 'సంచారి యాత్ర యాప్ ఇన్‌స్టాల్' : 'Install Sanchari Yatra'}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {

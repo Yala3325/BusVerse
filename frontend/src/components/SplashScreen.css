@@ -1,0 +1,332 @@
+.sy-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  width: 100%;
+  height: 100dvh;
+  min-height: 100svh;
+  overflow: hidden;
+  background-color: #FFF8EE;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding:
+    calc(12px + env(safe-area-inset-top, 0px))
+    calc(16px + env(safe-area-inset-right, 0px))
+    calc(12px + env(safe-area-inset-bottom, 0px))
+    calc(16px + env(safe-area-inset-left, 0px));
+  user-select: none;
+  -webkit-user-select: none;
+  opacity: 1;
+  transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sy-splash--exiting {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Soft horizontal horizon continuity across wide desktop screens (never stretches portrait artwork) */
+.sy-splash::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 18dvh;
+  background: linear-gradient(to top, rgba(215, 134, 82, 0.08) 0%, rgba(255, 248, 238, 0) 100%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.sy-splash__countryside-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  animation: sySplashCountrysideIn 300ms cubic-bezier(0.22, 1, 0.36, 1) 0ms forwards;
+}
+
+.sy-splash__countryside-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 35dvh;
+  object-fit: cover;
+  object-position: bottom center;
+}
+
+@media (min-width: 560px) {
+  .sy-splash__countryside-wrap {
+    max-width: clamp(540px, 68vw, 960px);
+  }
+
+  .sy-splash__countryside-img {
+    width: 100%;
+    height: auto;
+    max-height: clamp(160px, 34dvh, 360px);
+    object-fit: contain;
+    object-position: bottom center;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+  }
+}
+
+.sy-splash__center {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  margin-bottom: clamp(110px, 21dvh, 215px);
+}
+
+.sy-splash__emblem-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  clip-path: inset(100% 0 0 0);
+  transform: translateY(10px) scale(0.94);
+  animation: sySplashRoadReveal 400ms cubic-bezier(0.22, 1, 0.36, 1) 300ms forwards;
+}
+
+.sy-splash__emblem-img {
+  display: block;
+  width: auto;
+  height: clamp(92px, 20dvh, 190px);
+  max-width: 72vw;
+  object-fit: contain;
+}
+
+.sy-splash__wordmark-wrap {
+  margin-top: clamp(8px, 1.5dvh, 16px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  opacity: 0;
+  transform: translateY(8px);
+  animation: sySplashFadeUp 300ms cubic-bezier(0.22, 1, 0.36, 1) 700ms forwards;
+}
+
+.sy-splash__wordmark-img {
+  display: block;
+  width: clamp(200px, 68vw, 370px);
+  max-width: 100%;
+  height: auto;
+  max-height: clamp(50px, 11dvh, 96px);
+  object-fit: contain;
+}
+
+.sy-splash__progress-wrap {
+  margin-top: clamp(14px, 2.5dvh, 28px);
+  width: clamp(132px, 40vw, 196px);
+  height: clamp(6px, 0.95dvh, 8px);
+  border-radius: 9999px;
+  background-color: #F4D8C1;
+  overflow: hidden;
+  opacity: 0;
+  animation: sySplashFadeIn 180ms ease-out 960ms forwards;
+}
+
+.sy-splash__progress-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 9999px;
+  background-color: #C23C0B;
+  transform-origin: left center;
+  transform: scaleX(0.06);
+  animation: sySplashProgressSweep 520ms cubic-bezier(0.35, 0, 0.15, 1) 1000ms forwards;
+}
+
+.sy-splash__g3-wrap {
+  margin-top: clamp(14px, 2.8dvh, 30px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(6px);
+  animation: sySplashFadeUp 340ms ease-out 1040ms forwards;
+}
+
+.sy-splash__g3-img {
+  display: block;
+  width: auto;
+  height: clamp(46px, 8.2dvh, 80px);
+  max-width: 160px;
+  object-fit: contain;
+}
+
+.sy-splash__g3-fallback {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  color: #0B2545;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+/* Compact mobile landscape adaptation (e.g. 568x320, 667x375, 844x390) */
+@media (max-height: 540px) {
+  .sy-splash__center {
+    margin-bottom: clamp(54px, 14dvh, 92px);
+  }
+
+  .sy-splash__emblem-img {
+    height: clamp(58px, 18dvh, 96px);
+  }
+
+  .sy-splash__wordmark-wrap {
+    margin-top: 6px;
+  }
+
+  .sy-splash__wordmark-img {
+    width: clamp(150px, 34vw, 240px);
+    max-height: 14dvh;
+  }
+
+  .sy-splash__progress-wrap {
+    margin-top: 8px;
+    height: 6px;
+  }
+
+  .sy-splash__g3-wrap {
+    margin-top: 8px;
+  }
+
+  .sy-splash__g3-img {
+    height: clamp(32px, 10dvh, 48px);
+  }
+
+  .sy-splash__countryside-img {
+    max-height: clamp(68px, 24dvh, 130px);
+  }
+}
+
+/* Extra-narrow compact phone (320x568) fine-tuning */
+@media (max-width: 340px) and (max-height: 600px) {
+  .sy-splash__center {
+    margin-bottom: 112px;
+  }
+
+  .sy-splash__emblem-img {
+    height: 104px;
+  }
+
+  .sy-splash__wordmark-img {
+    width: 215px;
+  }
+
+  .sy-splash__g3-img {
+    height: 52px;
+  }
+
+  .sy-splash__countryside-img {
+    max-height: 185px;
+  }
+}
+
+/* Desktop / large tablet balanced vertical framing */
+@media (min-width: 1024px) and (min-height: 700px) {
+  .sy-splash__center {
+    margin-bottom: clamp(150px, 22dvh, 230px);
+  }
+
+  .sy-splash__emblem-img {
+    height: clamp(136px, 21dvh, 200px);
+  }
+
+  .sy-splash__wordmark-img {
+    width: clamp(290px, 26vw, 390px);
+    max-height: 108px;
+  }
+
+  .sy-splash__g3-img {
+    height: clamp(58px, 7.5dvh, 80px);
+  }
+
+  .sy-splash__countryside-img {
+    max-height: clamp(200px, 33dvh, 340px);
+  }
+}
+
+@keyframes sySplashCountrysideIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes sySplashRoadReveal {
+  0% {
+    opacity: 0.15;
+    clip-path: inset(100% 0 0 0);
+    transform: translateY(10px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sySplashFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sySplashFadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes sySplashProgressSweep {
+  0% {
+    transform: scaleX(0.06);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sy-splash,
+  .sy-splash__countryside-wrap,
+  .sy-splash__emblem-wrap,
+  .sy-splash__wordmark-wrap,
+  .sy-splash__progress-wrap,
+  .sy-splash__progress-fill,
+  .sy-splash__g3-wrap {
+    animation: none !important;
+    transition-duration: 150ms !important;
+    opacity: 1 !important;
+    clip-path: none !important;
+    transform: none !important;
+  }
+}

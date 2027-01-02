@@ -1,4 +1,4 @@
-import { Bookmark, Compass, Languages, Moon, Navigation, Radio, Route, Sun } from 'lucide-react';
+import { Bookmark, Compass, Download, Languages, Moon, Navigation, Radio, Route, Sun } from 'lucide-react';
 import type {
   FeedConnectionState,
   FeedStatus,
@@ -22,6 +22,8 @@ interface TopNavbarProps {
   nextReconnectInSec?: number | null;
   onRetryFeed?: () => void;
   savedCount: number;
+  canInstallApp?: boolean;
+  onInstallApp?: () => void;
   onSelectTab: (tab: NavTab) => void;
   onToggleLanguage: () => void;
   onToggleTheme: () => void;
@@ -42,6 +44,8 @@ export function TopNavbar({
   nextReconnectInSec = null,
   onRetryFeed,
   savedCount,
+  canInstallApp = false,
+  onInstallApp,
   onSelectTab,
   onToggleLanguage,
   onToggleTheme,
@@ -95,6 +99,18 @@ export function TopNavbar({
 
       {/* Right Status & Preferences */}
       <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
+        {canInstallApp && onInstallApp && (
+          <button
+            type="button"
+            onClick={onInstallApp}
+            aria-label="Install Sanchari Yatra"
+            className="inline-flex h-10 items-center gap-1.5 rounded-[12px] border border-[#B83208]/35 bg-[#FFFAF3] px-2.5 text-xs font-bold text-[#B83208] hover:bg-[#FCE1D6]"
+          >
+            <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="hidden xl:inline">Install Sanchari Yatra</span>
+          </button>
+        )}
+
         <FeedStatusBadge
           state={connectionState}
           language={language}
