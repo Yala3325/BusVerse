@@ -13,7 +13,12 @@ import { type RefObject, Suspense, lazy, useEffect, useMemo, useRef, useState } 
 import { BusPhoto } from '@/components/BusPhoto';
 import { CountrysideHero } from '@/components/CountrysideHero';
 import { StopAutocomplete } from '@/components/StopAutocomplete';
-import { fetchJourneySearchProgressive, searchStops } from '@/services/journeyApi';
+import {
+  fetchJourneySearchProgressive,
+  resolveStopLocally,
+  SCHEDULE_UNAVAILABLE_ERROR,
+  searchStops,
+} from '@/services/journeyApi';
 import type {
   AvailabilityStatus,
   BusCategory,
@@ -39,7 +44,7 @@ import { t } from '@/utils/i18n';
 import { MapControls } from './MapControls';
 import type { RadarViewportHandle } from './RadarViewport';
 import { SelectedBusCard } from './SelectedBusCard';
-import { EmptyState, ErrorBanner, LoadingSkeleton, ResultCardListSkeleton } from './StateViews';
+import { BackgroundUpdatingPill, EmptyState, ErrorBanner, LoadingSkeleton, ResultCardListSkeleton } from './StateViews';
 
 const RadarViewport = lazy(() => import('./RadarViewport'));
 
@@ -185,9 +190,13 @@ export function JourneyFinderPage({
   const [journeyCounts, setJourneyCounts] = useState<JourneySearchCounts | null>(null);
   const [calendarReliability, setCalendarReliability] = useState<string>('single_daily_unconfirmed');
   const [searchStage, setSearchStage] = useState<string | null>(null);
+  const [findingConnecting, setFindingConnecting] = useState(false);
+  const [checkingLiveGps, setCheckingLiveGps] = useState(false);
   const [sortBy, setSortBy] = useState<JourneySortKey>('earliest');
   const [resultTab, setResultTab] = useState<'direct' | 'connecting'>('direct');
   const searchAbortRef = useRef<AbortController | null>(null);
+  const vehiclesRef = useRef<VehicleObservation[]>(vehicles);
+  vehiclesRef.current = vehicles;
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeCardKey, setActiveCardKey] = useState<string | null>(null);
@@ -264,6 +273,8 @@ export function JourneyFinderPage({
 
     setIsLoading(true);
     setSearchStage('Finding direct buses...');
+    setFindingConnecting(false);
+    setCheckingLiveGps(false);
     setErrorMsg(null);
     setJourneys([]);
     setJourneyCounts(null);
@@ -280,22 +291,27 @@ export function JourneyFinderPage({
       let fromStopObj = overrideFrom ? null : selectedFrom;
       let toStopObj = overrideTo ? null : selectedTo;
 
-      if (!fromStopObj) {
-        const matches = await searchStops(cleanFrom, 5);
-        if (controller.signal.aborted) return;
-        if (matches.length > 0) {
-          fromStopObj = matches[0];
-          setSelectedFrom(matches[0]);
-        }
-      }
-      if (!toStopObj) {
-        const matches = await searchStops(cleanTo, 5);
-        if (controller.signal.aborted) return;
-        if (matches.length > 0) {
-          toStopObj = matches[0];
-          setSelectedTo(matches[0]);
-        }
-      }
+      const resolveOne = async (
+        existing: StopSummary | null,
+        rawQuery: string,
+      ): Promise<StopSummary | null> => {
+        if (existing) return existing;
+        const local = await resolveStopLocally(undefined, rawQuery);
+        if (local) return local;
+        const matches = await searchStops(rawQuery, 5).catch(() => []);
+        return matches[0] ?? null;
+      };
+
+      const [resolvedFrom, resolvedTo] = await Promise.all([
+        resolveOne(fromStopObj, cleanFrom),
+        resolveOne(toStopObj, cleanTo),
+      ]);
+      if (controller.signal.aborted) return;
+
+      fromStopObj = resolvedFrom;
+      toStopObj = resolvedTo;
+      if (!overrideFrom && fromStopObj) setSelectedFrom(fromStopObj);
+      if (!overrideTo && toStopObj) setSelectedTo(toStopObj);
 
       if (fromStopObj && toStopObj) {
         setEndpointMarkers({
@@ -322,7 +338,10 @@ export function JourneyFinderPage({
         journeyDate,
         {
           onStage: (lbl) => {
-            if (!controller.signal.aborted) setSearchStage(lbl);
+            if (controller.signal.aborted) return;
+            setSearchStage(lbl);
+            if (lbl === 'Checking live GPS...') setCheckingLiveGps(true);
+            if (lbl === 'Finding connecting journeys...') setFindingConnecting(true);
           },
           onDirectReady: (partial) => {
             if (controller.signal.aborted) return;
@@ -330,23 +349,30 @@ export function JourneyFinderPage({
             setJourneyCounts(partial.counts);
             setCalendarReliability(partial.calendarReliability || 'single_daily_unconfirmed');
             setIsLoading(false);
-            setSearchStage('Checking live GPS & finding connecting journeys...');
+            setCheckingLiveGps(true);
+            setFindingConnecting(partial.transferOptions.length === 0);
+            setSearchStage(null);
           },
         },
         controller.signal,
+        vehiclesRef.current,
       );
       if (controller.signal.aborted) return;
       setJourneys([...res.directOptions, ...res.transferOptions]);
       setJourneyCounts(res.counts);
       setCalendarReliability(res.calendarReliability || 'single_daily_unconfirmed');
       setSearchStage(null);
+      setCheckingLiveGps(false);
+      setFindingConnecting(false);
     } catch (err) {
       if (controller.signal.aborted) return;
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to search journeys right now.');
+      setErrorMsg(err instanceof Error ? err.message : SCHEDULE_UNAVAILABLE_ERROR);
     } finally {
       if (!controller.signal.aborted) {
         setIsLoading(false);
         setSearchStage(null);
+        setCheckingLiveGps(false);
+        setFindingConnecting(false);
       }
     }
   };
@@ -634,16 +660,31 @@ export function JourneyFinderPage({
             </div>
           )}
 
-          {errorMsg && <ErrorBanner message={errorMsg} />}
+          {errorMsg && (
+            <ErrorBanner
+              message={errorMsg}
+              retryLabel={language === 'te' ? 'మళ్ళీ ప్రయత్నించండి' : 'Retry'}
+              onRetry={() => void runSearch()}
+            />
+          )}
 
-          {searchStage && (
-            <div className="rounded-lg border border-[#E9DAC8] bg-[#FFF8ED] px-3 py-1.5 text-xs font-semibold text-[#B83208]">
-              {searchStage}
+          {(searchStage || checkingLiveGps || findingConnecting) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {searchStage && <BackgroundUpdatingPill label={searchStage} />}
+              {checkingLiveGps && searchStage !== 'Checking live GPS...' && (
+                <BackgroundUpdatingPill label="Checking live GPS..." />
+              )}
+              {findingConnecting && searchStage !== 'Finding connecting journeys...' && (
+                <BackgroundUpdatingPill label="Finding connecting journeys..." />
+              )}
             </div>
           )}
 
           {isLoading ? (
-            <ResultCardListSkeleton count={3} />
+            <div className="space-y-2.5">
+              {!searchStage && <BackgroundUpdatingPill label="Finding direct buses..." />}
+              <ResultCardListSkeleton count={3} />
+            </div>
           ) : journeys === null ? (
             <div className="space-y-3">
               <CountrysideHero compact language={language} />
@@ -733,10 +774,12 @@ export function JourneyFinderPage({
               </div>
             </div>
           ) : journeys.length === 0 ? (
-            <EmptyState
-              title={t(language, 'noResultsTitle')}
-              body={t(language, 'noJourneysFound')}
-            />
+            errorMsg ? null : (
+              <EmptyState
+                title={t(language, 'noResultsTitle')}
+                body={t(language, 'noJourneysFound')}
+              />
+            )
           ) : (
             <>
               {/* Sort & Reconciled Availability Count Bar */}

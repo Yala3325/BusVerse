@@ -1,5 +1,7 @@
 """Nearby Buses, Nearby Stops, and Origin-Destination Journey Planner endpoints."""
 
+import asyncio
+
 from fastapi import APIRouter, Query
 from fastapi.concurrency import run_in_threadpool
 
@@ -269,7 +271,11 @@ async def journey_search(
     Search APSRTC journeys with separated direct/connecting sections, Asia/Kolkata calendar & time
     validation, GTFS-RT CANCELED/SKIPPED/passed-stop exclusions, and honest status classification.
     """
-    snapshot = await feed_cache.get_live_vehicles()
+    try:
+        snapshot = await asyncio.wait_for(feed_cache.get_live_vehicles(), timeout=0.45)
+    except (asyncio.TimeoutError, Exception):
+        snapshot = None
+    live_list = snapshot.vehicles if snapshot else []
     tu_index = feed_cache.get_cached_trip_updates_index()
     include_diag = debug and settings.app_env != "production"
 
@@ -281,7 +287,7 @@ async def journey_search(
             from_name=from_name,
             to_name=to_name,
             journey_date=journey_date,
-            live_vehicles=snapshot.vehicles,
+            live_vehicles=live_list,
             trip_updates_index=tu_index,
             limit=limit,
             only_upcoming=only_upcoming,
@@ -329,7 +335,11 @@ async def journey_plan(
     limit: int = Query(default=12, ge=1, le=30),
 ) -> list[JourneyOption]:
     """Plan direct and transfer APSRTC journeys using local GTFS or Reclaim /transit/v1/plan."""
-    snapshot = await feed_cache.get_live_vehicles()
+    try:
+        snapshot = await asyncio.wait_for(feed_cache.get_live_vehicles(), timeout=0.45)
+    except (asyncio.TimeoutError, Exception):
+        snapshot = None
+    live_list = snapshot.vehicles if snapshot else []
     tu_index = feed_cache.get_cached_trip_updates_index()
     if is_gtfs_ready():
         return await run_in_threadpool(
@@ -339,7 +349,7 @@ async def journey_plan(
             from_name=from_name,
             to_name=to_name,
             journey_date=journey_date,
-            live_vehicles=snapshot.vehicles,
+            live_vehicles=live_list,
             trip_updates_index=tu_index,
             only_upcoming=only_upcoming,
             limit=limit,

@@ -20,7 +20,7 @@ import {
   getAsiaKolkataTodayIso,
   getAsiaKolkataTomorrowIso,
 } from '@/hooks/useMobileRouter';
-import { fetchNearbyStops, searchStops } from '@/services/journeyApi';
+import { fetchNearbyStops, resolveStopLocally, searchStops } from '@/services/journeyApi';
 import type {
   FeedConnectionState,
   Language,
@@ -269,17 +269,21 @@ export function MobileJourneySearchPage({
     setToOptions([]);
 
     try {
-      let fromStop = draft.fromStop;
-      let toStop = draft.toStop;
+      const resolveCandidate = async (
+        selected: StopSummary | null,
+        query: string,
+      ): Promise<StopSummary | null> => {
+        if (selected) return selected;
+        const local = await resolveStopLocally(undefined, query);
+        if (local) return local;
+        const matches = await searchStops(query, 5).catch(() => []);
+        return matches[0] ?? null;
+      };
 
-      if (!fromStop) {
-        const matches = await searchStops(cleanFrom).catch(() => []);
-        if (matches.length > 0) fromStop = matches[0];
-      }
-      if (!toStop) {
-        const matches = await searchStops(cleanTo).catch(() => []);
-        if (matches.length > 0) toStop = matches[0];
-      }
+      const [fromStop, toStop] = await Promise.all([
+        resolveCandidate(draft.fromStop, cleanFrom),
+        resolveCandidate(draft.toStop, cleanTo),
+      ]);
 
       if (fromStop && toStop && fromStop.stopId === toStop.stopId) {
         setValidationError(

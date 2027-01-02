@@ -62,7 +62,21 @@ import {
   parseGpsTimestampMs,
 } from '@/utils/vehicleStats';
 import { NormalizedVehicleStore } from '@/utils/vehicleStore';
-import { fetchJourneySearch } from '@/services/journeyApi';
+import {
+  fetchJourneySearch,
+  fetchJourneySearchProgressive,
+  SCHEDULE_UNAVAILABLE_ERROR,
+} from '@/services/journeyApi';
+import {
+  fnv1a32,
+  overlayLiveVehiclesOnSearchResponse,
+  searchDirectTimetableIndexed,
+} from '@/utils/directTimetableIndex';
+import {
+  buildScheduleCacheKey,
+  clearMemoryTimetableCache,
+  stripLiveFieldsFromSchedule,
+} from '@/utils/timetableCache';
 import {
   animateVehicle,
   getVehicleHeading,
@@ -1115,5 +1129,161 @@ describe('Sanchari Yatra core frontend utilities', () => {
     );
     expect(fallbackHtml).toContain('tile.openstreetmap.org');
     expect(fallbackHtml).toContain('ICP2');
+  });
+
+  it('runs indexed direct search independently of GPS & connecting failures, strips live cache, and deduplicates requests (P0 Direct Fix)', async () => {
+    clearMemoryTimetableCache();
+    const bucketA = String(fnv1a32('6021') % 128).padStart(3, '0');
+    const bucketB = String(fnv1a32('6361') % 128).padStart(3, '0');
+
+    let connectingCalls = 0;
+    let directPartitionCalls = 0;
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/data/apsrtc-stops.v1.json')) {
+        return new Response(
+          JSON.stringify({
+            version: 1,
+            count: 2,
+            stops: [
+              ['6021', 'Kadapa', 14.467, 78.824],
+              ['6361', 'Kalyandurgam', 14.55, 77.11],
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/data/timetable/manifest.v1.json')) {
+        return new Response(
+          JSON.stringify({
+            version: '202611111411',
+            routeCount: 1,
+            tripCount: 1,
+            stopTimeCount: 2,
+            stopBucketCount: 128,
+            tripChunkSize: 4096,
+            tripChunkCount: 1,
+            calendarReliability: 'single_daily_unconfirmed',
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/data/timetable/routes.v1.json')) {
+        return new Response(JSON.stringify([['r_cdp2', 'CDP2', 'Kadapa - Kalyandurgam', 'express']]), {
+          status: 200,
+        });
+      }
+      if (url.endsWith('/data/timetable/trips/t00.json')) {
+        return new Response(
+          JSON.stringify([['T_CDP2', 0, 'daily', 'CDP2/2', 'Kalyandurgam', '0']]),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith(`/data/timetable/stops/b${bucketA}.json`) || url.endsWith(`/data/timetable/stops/b${bucketB}.json`)) {
+        directPartitionCalls += 1;
+        const shard: Record<string, Array<[number, number, number, number]>> = {};
+        if (url.endsWith(`/data/timetable/stops/b${bucketA}.json`)) {
+          // Trip 0 visits Kadapa (seq 1, 14:45 -> 885m), plus a reverse loop stop at seq 5 (19:00)
+          shard['6021'] = [
+            [0, 1, 885, 885],
+            [0, 5, 1140, 1140],
+          ];
+        }
+        if (url.endsWith(`/data/timetable/stops/b${bucketB}.json`)) {
+          shard['6361'] = [[0, 4, 1215, 1215]];
+        }
+        return new Response(JSON.stringify(shard), { status: 200 });
+      }
+      if (url.includes('/api/v1/journey/search')) {
+        connectingCalls += 1;
+        return new Response('Service Unavailable', { status: 503 });
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    try {
+      // Future date check verifies partitioned index matches verified direct buses & preserves calendar accuracy
+      const indexed = await searchDirectTimetableIndexed({
+        fromStopId: '6021',
+        toStopId: '6361',
+        fromName: 'Kadapa',
+        toName: 'Kalyandurgam',
+        journeyDate: '2027-02-15',
+      });
+      expect(indexed?.verifiedIndexHit).toBe(true);
+      expect(indexed?.response.directOptions).toHaveLength(1);
+      expect(indexed?.response.directOptions[0].legs[0].shortName).toBe('CDP2/2');
+      expect(indexed?.response.directOptions[0].legs[0].boardingDate).toBe('2027-02-15');
+      expect(indexed?.response.directOptions[0].legs[0].fromStopSequence).toBe(1);
+
+      // Past date returns empty cleanly
+      const pastIndexed = await searchDirectTimetableIndexed({
+        fromStopId: '6021',
+        toStopId: '6361',
+        journeyDate: '2025-01-01',
+      });
+      expect(pastIndexed?.response.directOptions).toHaveLength(0);
+
+      // Live overlay enriches schedule in memory, while stripLiveFieldsFromSchedule ensures GPS is never cached permanently
+      const liveEnriched = overlayLiveVehiclesOnSearchResponse(indexed!.response, [
+        { ...SAMPLE_VEHICLES[0], tripId: 'T_CDP2', freshness: 'fresh', vehicleId: 'AP04Z0375' },
+      ]);
+      expect(liveEnriched.counts.liveApproachingCount).toBe(1);
+      expect(liveEnriched.directOptions[0].legs[0].liveVehicleId).toBe('AP04Z0375');
+
+      const stripped = stripLiveFieldsFromSchedule(liveEnriched);
+      expect(stripped.counts.liveApproachingCount).toBe(0);
+      expect(stripped.directOptions[0].legs[0].liveVehicleId).toBeNull();
+      expect(buildScheduleCacheKey({
+        originStopId: '6021',
+        destinationStopId: '6361',
+        journeyDate: '2027-02-15',
+        datasetVersion: '202611111411',
+        direction: 'direct',
+      })).toBe('v1:202611111411:6021:6361:2027-02-15:direct');
+
+      // Concurrent rapid identical direct searches share a single in-flight call / warm cache hit
+      clearMemoryTimetableCache();
+      directPartitionCalls = 0;
+      const [c1, c2] = await Promise.all([
+        fetchJourneySearch('6021', '6361', 'Kadapa', 'Kalyandurgam', '2027-02-16', undefined, false),
+        fetchJourneySearch('6021', '6361', 'Kadapa', 'Kalyandurgam', '2027-02-16', undefined, false),
+      ]);
+      expect(c1.directOptions).toHaveLength(1);
+      expect(c2.directOptions).toHaveLength(1);
+      expect(directPartitionCalls).toBeLessThanOrEqual(2);
+
+      // Connecting failure (503) must preserve direct scheduled buses cleanly
+      let directReadyCalled = false;
+      const progressive = await fetchJourneySearchProgressive(
+        '6021',
+        '6361',
+        'Kadapa',
+        'Kalyandurgam',
+        '2027-02-16',
+        {
+          onDirectReady: (part) => {
+            directReadyCalled = part.directOptions.length === 1;
+          },
+        },
+      );
+      expect(directReadyCalled).toBe(true);
+      expect(connectingCalls).toBeGreaterThanOrEqual(1);
+      expect(progressive.directOptions).toHaveLength(1);
+    } finally {
+      fetchMock.mockRestore();
+    }
+
+    // When all schedule sources fail (no static index + backend 503), never return fake 0 buses
+    clearMemoryTimetableCache();
+    const failFetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Network down'));
+    try {
+      await expect(
+        fetchJourneySearch('UNMAPPED_1', 'UNMAPPED_2', 'X', 'Y', '2027-02-17', undefined, false),
+      ).rejects.toThrow(SCHEDULE_UNAVAILABLE_ERROR);
+    } finally {
+      failFetch.mockRestore();
+    }
   });
 });

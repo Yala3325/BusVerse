@@ -11,8 +11,13 @@ import {
 import { type RefObject, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { BusPhoto } from '@/components/BusPhoto';
 import type { RadarViewportHandle } from '@/components/RadarViewport';
-import { EmptyState, ErrorBanner, LoadingSkeleton, ResultCardListSkeleton } from '@/components/StateViews';
-import { fetchJourneySearchProgressive, searchStops } from '@/services/journeyApi';
+import { BackgroundUpdatingPill, EmptyState, ErrorBanner, LoadingSkeleton, ResultCardListSkeleton } from '@/components/StateViews';
+import {
+  fetchJourneySearchProgressive,
+  resolveStopLocally,
+  SCHEDULE_UNAVAILABLE_ERROR,
+  searchStops,
+} from '@/services/journeyApi';
 import { fetchRouteDetail, fetchTripDetail } from '@/services/routesApi';
 import type {
   AvailabilityStatus,
@@ -220,7 +225,12 @@ export function MobileSearchResultsPage({
   const stateStorageKey = `sanchari_res_${fromStopId}_${toStopId}_${journeyDate}`;
 
   const [loading, setLoading] = useState(true);
-  const [searchStage, setSearchStage] = useState<string | null>(null);
+  const [searchStage, setSearchStage] = useState<string | null>('Finding direct buses...');
+  const [checkingLiveGps, setCheckingLiveGps] = useState(false);
+  const [findingConnecting, setFindingConnecting] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const vehiclesRef = useRef<VehicleObservation[]>(vehicles);
+  vehiclesRef.current = vehicles;
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [options, setOptions] = useState<JourneyOption[]>([]);
   const [transferOptions, setTransferOptions] = useState<JourneyOption[]>([]);
@@ -266,6 +276,9 @@ export function MobileSearchResultsPage({
     const controller = new AbortController();
     let active = true;
     setLoading(true);
+    setSearchStage('Finding direct buses...');
+    setCheckingLiveGps(false);
+    setFindingConnecting(false);
     setErrorMsg(null);
     setOptions([]);
     setTransferOptions([]);
@@ -274,33 +287,40 @@ export function MobileSearchResultsPage({
     setSelectedRouteDistanceKm(null);
     setShowAllResults(false);
 
+    const resolveEndpoint = async (rawId: string, rawName: string): Promise<StopSummary | null> => {
+      const local = await resolveStopLocally(rawId, rawName);
+      if (local) return local;
+      const matches = await searchStops(rawName || rawId, 3).catch(() => []);
+      return matches[0] ?? null;
+    };
+
     const resolveAndFetch = async () => {
       try {
+        const [fromResolved, toResolved] = await Promise.all([
+          resolveEndpoint(fromStopId, fromName),
+          resolveEndpoint(toStopId, toName),
+        ]);
+
+        if (!active || controller.signal.aborted) return;
+
         let resolvedFromId = fromStopId;
         let resolvedToId = toStopId;
         let resolvedFromName = fromName;
         let resolvedToName = toName;
 
-        const [fromMatches, toMatches] = await Promise.all([
-          searchStops(fromName || fromStopId).catch(() => []),
-          searchStops(toName || toStopId).catch(() => []),
-        ]);
-
-        if (!active || controller.signal.aborted) return;
-
-        if (fromMatches.length > 0) {
-          setOriginCoord(fromMatches[0]);
+        if (fromResolved) {
+          setOriginCoord(fromResolved);
           if (!resolvedFromId || resolvedFromId === resolvedFromName) {
-            resolvedFromId = fromMatches[0].stopId;
+            resolvedFromId = fromResolved.stopId;
           }
-          resolvedFromName = fromMatches[0].stopName;
+          resolvedFromName = fromResolved.stopName;
         }
-        if (toMatches.length > 0) {
-          setDestCoord(toMatches[0]);
+        if (toResolved) {
+          setDestCoord(toResolved);
           if (!resolvedToId || resolvedToId === resolvedToName) {
-            resolvedToId = toMatches[0].stopId;
+            resolvedToId = toResolved.stopId;
           }
-          resolvedToName = toMatches[0].stopName;
+          resolvedToName = toResolved.stopName;
         }
 
         const res = await fetchJourneySearchProgressive(
@@ -311,7 +331,10 @@ export function MobileSearchResultsPage({
           journeyDate,
           {
             onStage: (lbl) => {
-              if (active && !controller.signal.aborted) setSearchStage(lbl);
+              if (!active || controller.signal.aborted) return;
+              setSearchStage(lbl);
+              if (lbl === 'Checking live GPS...') setCheckingLiveGps(true);
+              if (lbl === 'Finding connecting journeys...') setFindingConnecting(true);
             },
             onDirectReady: (partial) => {
               if (!active || controller.signal.aborted) return;
@@ -321,10 +344,13 @@ export function MobileSearchResultsPage({
               setCalendarReliability(partial.calendarReliability || 'single_daily_unconfirmed');
               setSelectedCardIdx(0);
               setLoading(false);
-              setSearchStage('Checking live GPS & finding connecting journeys...');
+              setCheckingLiveGps(true);
+              setFindingConnecting(partial.transferOptions.length === 0);
+              setSearchStage(null);
             },
           },
           controller.signal,
+          vehiclesRef.current,
         );
         if (!active || controller.signal.aborted) return;
 
@@ -334,6 +360,8 @@ export function MobileSearchResultsPage({
         setCalendarReliability(res.calendarReliability || 'single_daily_unconfirmed');
         setSelectedCardIdx(0);
         setSearchStage(null);
+        setCheckingLiveGps(false);
+        setFindingConnecting(false);
 
         const firstLeg =
           res.directOptions[0]?.legs.find((l) => l.mode !== 'walk') ??
@@ -345,12 +373,14 @@ export function MobileSearchResultsPage({
       } catch (err) {
         if (controller.signal.aborted) return;
         if (active) {
-          setErrorMsg(err instanceof Error ? err.message : 'Unable to load matching buses.');
+          setErrorMsg(err instanceof Error ? err.message : SCHEDULE_UNAVAILABLE_ERROR);
         }
       } finally {
         if (active && !controller.signal.aborted) {
           setLoading(false);
           setSearchStage(null);
+          setCheckingLiveGps(false);
+          setFindingConnecting(false);
         }
       }
     };
@@ -385,7 +415,7 @@ export function MobileSearchResultsPage({
       active = false;
       controller.abort();
     };
-  }, [fromStopId, toStopId, fromName, toName, journeyDate]);
+  }, [fromStopId, toStopId, fromName, toName, journeyDate, reloadNonce]);
 
   const vehicleMap = useMemo(() => {
     const map = new Map<string, VehicleObservation>();
@@ -763,17 +793,29 @@ export function MobileSearchResultsPage({
       </div>
 
       <div className="page-container max-w-2xl pt-4 space-y-4">
-        {searchStage && (
-          <div className="rounded-[12px] border border-[#E9DAC8] bg-[#FFF8ED] px-3.5 py-2 text-xs font-semibold text-[#B83208]">
-            {searchStage}
+        {(searchStage || checkingLiveGps || findingConnecting) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {searchStage && <BackgroundUpdatingPill label={searchStage} />}
+            {checkingLiveGps && searchStage !== 'Checking live GPS...' && (
+              <BackgroundUpdatingPill label="Checking live GPS..." />
+            )}
+            {findingConnecting && searchStage !== 'Finding connecting journeys...' && (
+              <BackgroundUpdatingPill label="Finding connecting journeys..." />
+            )}
           </div>
         )}
 
-        {errorMsg && <ErrorBanner message={errorMsg} />}
+        {errorMsg && (
+          <ErrorBanner
+            message={errorMsg}
+            retryLabel={language === 'te' ? 'మళ్ళీ ప్రయత్నించండి' : 'Retry'}
+            onRetry={() => setReloadNonce((n) => n + 1)}
+          />
+        )}
 
         {loading ? (
           <ResultCardListSkeleton count={3} />
-        ) : resultTab === 'direct' ? (
+        ) : errorMsg && options.length === 0 && transferOptions.length === 0 ? null : resultTab === 'direct' ? (
           filteredAndSortedOptions.length === 0 ? (
             <div className="space-y-3">
               <EmptyState

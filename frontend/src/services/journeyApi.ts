@@ -4,88 +4,49 @@ import type {
   JourneySearchResponse,
   NearbyBusItem,
   NearbyStopDetail,
+  StopSummary,
+  VehicleObservation,
 } from '@/types/transit';
+import {
+  getTimetableManifest,
+  overlayLiveVehiclesOnSearchResponse,
+  searchDirectTimetableIndexed,
+} from '@/utils/directTimetableIndex';
 import {
   ensureStopsIndexLoaded,
   searchIndexedStops,
   type EnrichedStopOption,
 } from '@/utils/stopAutocomplete';
+import {
+  getCachedVerifiedSchedule,
+  setCachedVerifiedSchedule,
+} from '@/utils/timetableCache';
 
 const RECLAIM_TRANSIT_REST = 'https://api.reclaim.city/transit/v1';
-const JOURNEY_CACHE_PREFIX = 'sanchari_journey_cache_v1';
-const JOURNEY_CACHE_TTL_MS = 5 * 60 * 1000;
-const memoryJourneyCache = new Map<string, { data: JourneySearchResponse; storedAtMs: number }>();
+const DIRECT_SHARED_DEADLINE_MS = 6500;
+const CONNECTING_SHARED_DEADLINE_MS = 7500;
 
-function getJourneyCacheKey(
-  fromId: string,
-  toId: string,
-  date: string,
-  includeTransfers: boolean,
-): string {
-  return `${JOURNEY_CACHE_PREFIX}:${fromId.trim().toLowerCase()}:${toId.trim().toLowerCase()}:${date || 'today'}:${includeTransfers ? 'full' : 'direct'}`;
-}
+export const SCHEDULE_UNAVAILABLE_ERROR =
+  'Unable to retrieve current schedules. Please retry.';
 
-export function getCachedJourneySearch(
-  fromId: string,
-  toId: string,
-  date: string,
-  includeTransfers = true,
-): JourneySearchResponse | null {
-  const key = getJourneyCacheKey(fromId, toId, date, includeTransfers);
-  const mem = memoryJourneyCache.get(key);
-  if (mem && Date.now() - mem.storedAtMs <= JOURNEY_CACHE_TTL_MS) {
-    return mem.data;
-  }
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      const raw = window.sessionStorage.getItem(key);
-      if (raw) {
-        const parsed = JSON.parse(raw) as { data?: JourneySearchResponse; storedAtMs?: number };
-        if (parsed?.data && parsed.storedAtMs && Date.now() - parsed.storedAtMs <= JOURNEY_CACHE_TTL_MS) {
-          memoryJourneyCache.set(key, { data: parsed.data, storedAtMs: parsed.storedAtMs });
-          return parsed.data;
-        }
-      }
-    }
-  } catch {
-    // Ignore storage read errors.
-  }
-  return null;
-}
-
-function setCachedJourneySearch(
-  fromId: string,
-  toId: string,
-  date: string,
-  includeTransfers: boolean,
-  data: JourneySearchResponse,
-): void {
-  const key = getJourneyCacheKey(fromId, toId, date, includeTransfers);
-  const entry = { data, storedAtMs: Date.now() };
-  memoryJourneyCache.set(key, entry);
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      window.sessionStorage.setItem(key, JSON.stringify(entry));
-    }
-  } catch {
-    // Ignore storage quota errors.
-  }
-}
+const inFlightDirectRequests = new Map<string, Promise<JourneySearchResponse>>();
+const inFlightFullRequests = new Map<string, Promise<JourneySearchResponse>>();
 
 async function fetchJsonWithTimeout(
   url: string,
-  timeoutMs = 15000,
+  timeoutMs = 6000,
   externalSignal?: AbortSignal,
 ): Promise<unknown> {
   if (externalSignal?.aborted) {
     throw new DOMException('Search aborted', 'AbortError');
   }
+  const boundedMs = Math.max(800, timeoutMs);
   const controller = new AbortController();
   let timedOut = false;
   const timer = globalThis.setTimeout(() => {
     timedOut = true;
     controller.abort(new DOMException('Request timed out', 'TimeoutError'));
-  }, timeoutMs);
+  }, boundedMs);
   const onAbort = () => controller.abort(externalSignal?.reason);
   externalSignal?.addEventListener('abort', onAbort);
   try {
@@ -97,13 +58,38 @@ async function fetchJsonWithTimeout(
     return (await response.json()) as unknown;
   } catch (err) {
     if (timedOut && !externalSignal?.aborted) {
-      throw new Error('Schedule lookup timed out. Retrying via fallback.');
+      throw new Error(SCHEDULE_UNAVAILABLE_ERROR);
     }
     throw err;
   } finally {
     globalThis.clearTimeout(timer);
     externalSignal?.removeEventListener('abort', onAbort);
   }
+}
+
+/**
+ * Resolve a stop locally from the cached 11,156-stop GTFS index with zero network latency
+ * when the user already picked an autocomplete stop ID or exact stop name.
+ */
+export async function resolveStopLocally(
+  stopId: string | undefined,
+  stopName: string | undefined,
+): Promise<StopSummary | null> {
+  const localIndex = await ensureStopsIndexLoaded().catch(() => [] as EnrichedStopOption[]);
+  if (localIndex.length === 0) return null;
+
+  const cleanId = (stopId ?? '').trim();
+  if (cleanId) {
+    const byId = localIndex.find((s) => s.stopId === cleanId);
+    if (byId) return byId;
+  }
+
+  const cleanName = (stopName ?? '').trim();
+  if (cleanName) {
+    const hits = searchIndexedStops(cleanName, localIndex, 1);
+    if (hits.length > 0) return hits[0];
+  }
+  return null;
 }
 
 export async function searchStops(query: string, limit = 10): Promise<EnrichedStopOption[]> {
@@ -121,7 +107,7 @@ export async function searchStops(query: string, limit = 10): Promise<EnrichedSt
 
   const params = new URLSearchParams({ q: clean, limit: String(limit) });
   try {
-    const data = await fetchJsonWithTimeout(`${BASE}/api/v1/stops/search?${params.toString()}`, 8000);
+    const data = await fetchJsonWithTimeout(`${BASE}/api/v1/stops/search?${params.toString()}`, 4500);
     if (Array.isArray(data) && data.length > 0) return data as EnrichedStopOption[];
   } catch {
     // Fallback to public Reclaim Transit /stops if backend is asleep/unavailable
@@ -129,7 +115,7 @@ export async function searchStops(query: string, limit = 10): Promise<EnrichedSt
 
   const remote = (await fetchJsonWithTimeout(
     `${RECLAIM_TRANSIT_REST}/stops?system=apsrtc&q=${encodeURIComponent(clean)}&limit=${limit}`,
-    8000,
+    4500,
   )) as { places?: Array<Record<string, unknown>> };
   const places = Array.isArray(remote?.places) ? remote.places : [];
   return places
@@ -159,7 +145,7 @@ export async function fetchNearbyBuses(
   });
   return (await fetchJsonWithTimeout(
     `${BASE}/api/v1/buses/nearby?${params.toString()}`,
-    15000,
+    8000,
   )) as NearbyBusItem[];
 }
 
@@ -176,14 +162,24 @@ export async function fetchNearbyStops(
   });
   return (await fetchJsonWithTimeout(
     `${BASE}/api/v1/stops/nearby?${params.toString()}`,
-    15000,
+    8000,
   )) as NearbyStopDetail[];
+}
+
+function getTodayKolkataIso(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 }
 
 function buildReclaimFallbackOptions(
   remote: { options?: Array<Record<string, unknown>> },
   fromLabel: string,
   toLabel: string,
+  targetDate: string,
 ): JourneyOption[] {
   const options = Array.isArray(remote?.options) ? remote.options : [];
   return options.map((opt) => {
@@ -222,6 +218,8 @@ function buildReclaimFallbackOptions(
         arrivalTime: typeof leg.arrive_at === 'string' ? leg.arrive_at : null,
         durationMinutes: null,
         stopCount: typeof leg.stops === 'number' ? leg.stops : 0,
+        serviceDate: targetDate,
+        boardingDate: targetDate,
         availabilityStatus: 'SCHEDULED_UNCONFIRMED' as const,
         scheduleConfirmed: false,
       };
@@ -243,6 +241,208 @@ function buildReclaimFallbackOptions(
   });
 }
 
+function isValidJourneySearchPayload(data: unknown): data is JourneySearchResponse {
+  return Boolean(
+    data &&
+      typeof data === 'object' &&
+      Array.isArray((data as JourneySearchResponse).directOptions) &&
+      Array.isArray((data as JourneySearchResponse).transferOptions) &&
+      typeof (data as JourneySearchResponse).counts === 'object',
+  );
+}
+
+/**
+ * Legacy helper retained for compatibility, now governed by a shared deadline instead of 32s serial waits.
+ */
+export async function fetchJourneyOptions(
+  fromStopId: string,
+  toStopId: string,
+  fromName?: string,
+  toName?: string,
+  journeyDate?: string,
+  signal?: AbortSignal,
+  deadlineAtMs = Date.now() + DIRECT_SHARED_DEADLINE_MS,
+): Promise<JourneyOption[]> {
+  const targetDate = journeyDate || getTodayKolkataIso();
+  const params = new URLSearchParams({
+    from_stop: fromStopId,
+    to_stop: toStopId,
+    limit: '12',
+    journey_date: targetDate,
+  });
+  if (fromName) params.set('from_name', fromName);
+  if (toName) params.set('to_name', toName);
+
+  const remPrimary = deadlineAtMs - Date.now();
+  if (remPrimary <= 400) {
+    throw new Error(SCHEDULE_UNAVAILABLE_ERROR);
+  }
+
+  try {
+    const data = await fetchJsonWithTimeout(
+      `${BASE}/api/v1/journey?${params.toString()}`,
+      Math.min(4000, remPrimary),
+      signal,
+    );
+    if (Array.isArray(data)) return data as JourneyOption[];
+  } catch (err) {
+    if (signal?.aborted) throw err;
+  }
+
+  const remFallback = deadlineAtMs - Date.now();
+  if (remFallback <= 500) {
+    throw new Error(SCHEDULE_UNAVAILABLE_ERROR);
+  }
+
+  const fromLabel = fromName || fromStopId;
+  const toLabel = toName || toStopId;
+  try {
+    const remote = (await fetchJsonWithTimeout(
+      `${RECLAIM_TRANSIT_REST}/plan?system=apsrtc&from=${encodeURIComponent(fromLabel)}&to=${encodeURIComponent(toLabel)}&max=8`,
+      Math.min(3500, remFallback),
+      signal,
+    )) as { options?: Array<Record<string, unknown>> };
+
+    if (!remote || !Array.isArray(remote.options)) {
+      throw new Error(SCHEDULE_UNAVAILABLE_ERROR);
+    }
+    return buildReclaimFallbackOptions(remote, fromLabel, toLabel, targetDate);
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw new Error(SCHEDULE_UNAVAILABLE_ERROR);
+  }
+}
+
+async function fetchDirectScheduleCore(
+  fromStopId: string,
+  toStopId: string,
+  fromName: string | undefined,
+  toName: string | undefined,
+  journeyDate: string,
+  signal: AbortSignal | undefined,
+  deadlineAtMs: number,
+): Promise<{ datasetVersion: string; response: JourneySearchResponse }> {
+  const manifest = await getTimetableManifest(signal).catch(() => null);
+  const datasetVersion = manifest?.version ?? '202611111411';
+
+  // 1. Memory / IndexedDB composite schedule cache hit (<5ms)
+  const cachedDirect = await getCachedVerifiedSchedule({
+    originStopId: fromStopId,
+    destinationStopId: toStopId,
+    journeyDate,
+    datasetVersion,
+    direction: 'direct',
+  });
+  if (cachedDirect) {
+    return { datasetVersion, response: cachedDirect };
+  }
+
+  // 2. Partitioned preprocessed GTFS direct timetable lookup (<150ms cold, zero backend cold start)
+  const indexed = await searchDirectTimetableIndexed({
+    fromStopId,
+    toStopId,
+    fromName,
+    toName,
+    journeyDate,
+    onlyUpcoming: true,
+    limit: 20,
+    signal,
+  }).catch(() => null);
+
+  if (indexed?.verifiedIndexHit) {
+    await setCachedVerifiedSchedule(
+      {
+        originStopId: fromStopId,
+        destinationStopId: toStopId,
+        journeyDate,
+        datasetVersion: indexed.datasetVersion,
+        direction: 'direct',
+      },
+      indexed.response,
+    );
+    return { datasetVersion: indexed.datasetVersion, response: indexed.response };
+  }
+
+  // 3. Controlled bounded fallback under ONE shared deadline when static shards cannot resolve stops
+  const remainingForPrimary = deadlineAtMs - Date.now();
+  if (remainingForPrimary <= 500) {
+    throw new Error(SCHEDULE_UNAVAILABLE_ERROR);
+  }
+
+  const params = new URLSearchParams({
+    from_stop: fromStopId,
+    to_stop: toStopId,
+    include_transfers: 'false',
+    limit: '20',
+    journey_date: journeyDate,
+  });
+  if (fromName) params.set('from_name', fromName);
+  if (toName) params.set('to_name', toName);
+
+  try {
+    const raw = await fetchJsonWithTimeout(
+      `${BASE}/api/v1/journey/search?${params.toString()}`,
+      Math.min(4000, remainingForPrimary),
+      signal,
+    );
+    if (isValidJourneySearchPayload(raw)) {
+      await setCachedVerifiedSchedule(
+        {
+          originStopId: fromStopId,
+          destinationStopId: toStopId,
+          journeyDate,
+          datasetVersion,
+          direction: 'direct',
+        },
+        raw,
+      );
+      return { datasetVersion, response: raw };
+    }
+  } catch (err) {
+    if (signal?.aborted) throw err;
+  }
+
+  // Bounded legacy fallback only with remaining deadline budget
+  const fallbackOptions = await fetchJourneyOptions(
+    fromStopId,
+    toStopId,
+    fromName,
+    toName,
+    journeyDate,
+    signal,
+    deadlineAtMs,
+  );
+  const direct = fallbackOptions.filter((o) => o.kind === 'direct');
+  const transfer = fallbackOptions.filter((o) => o.kind === 'transfer');
+  const assembled: JourneySearchResponse = {
+    journeyDate,
+    searchTimeIst: '',
+    calendarReliability: 'single_daily_unconfirmed',
+    directOptions: direct,
+    transferOptions: transfer,
+    counts: {
+      liveApproachingCount: 0,
+      upcomingScheduledCount: direct.filter((o) => o.availabilityStatus === 'SCHEDULED').length,
+      unconfirmedTimetableCount: direct.filter(
+        (o) => o.availabilityStatus !== 'SCHEDULED',
+      ).length,
+      connectingCount: transfer.length,
+      directTotalCount: direct.length,
+    },
+  };
+  await setCachedVerifiedSchedule(
+    {
+      originStopId: fromStopId,
+      destinationStopId: toStopId,
+      journeyDate,
+      datasetVersion,
+      direction: 'direct',
+    },
+    assembled,
+  );
+  return { datasetVersion, response: assembled };
+}
+
 export async function fetchJourneySearch(
   fromStopId: string,
   toStopId: string,
@@ -251,66 +451,142 @@ export async function fetchJourneySearch(
   journeyDate?: string,
   signal?: AbortSignal,
   includeTransfers = true,
+  liveVehicles?: VehicleObservation[],
 ): Promise<JourneySearchResponse> {
-  const cached = getCachedJourneySearch(fromStopId, toStopId, journeyDate ?? '', includeTransfers);
-  if (cached) {
-    return cached;
+  const targetDate = journeyDate || getTodayKolkataIso();
+  const dedupKey = `${fromStopId}:${toStopId}:${targetDate}:${includeTransfers ? 'full' : 'direct'}`;
+  const inFlightMap = includeTransfers ? inFlightFullRequests : inFlightDirectRequests;
+
+  const existing = inFlightMap.get(dedupKey);
+  if (existing && !signal?.aborted) {
+    const base = await existing;
+    return liveVehicles && liveVehicles.length > 0
+      ? overlayLiveVehiclesOnSearchResponse(base, liveVehicles)
+      : base;
   }
 
-  const params = new URLSearchParams({
-    from_stop: fromStopId,
-    to_stop: toStopId,
-    include_transfers: includeTransfers ? 'true' : 'false',
-    limit: '20',
-  });
-  if (fromName) params.set('from_name', fromName);
-  if (toName) params.set('to_name', toName);
-  if (journeyDate) params.set('journey_date', journeyDate);
+  const runPromise = (async () => {
+    const deadlineAtMs =
+      Date.now() + (includeTransfers ? CONNECTING_SHARED_DEADLINE_MS : DIRECT_SHARED_DEADLINE_MS);
 
-  try {
-    const data = await fetchJsonWithTimeout(
-      `${BASE}/api/v1/journey/search?${params.toString()}`,
-      includeTransfers ? 16000 : 10000,
-      signal,
-    );
-    if (data && typeof data === 'object' && Array.isArray((data as JourneySearchResponse).directOptions)) {
-      const parsed = data as JourneySearchResponse;
-      setCachedJourneySearch(fromStopId, toStopId, journeyDate ?? '', includeTransfers, parsed);
-      return parsed;
+    if (!includeTransfers) {
+      const { response } = await fetchDirectScheduleCore(
+        fromStopId,
+        toStopId,
+        fromName,
+        toName,
+        targetDate,
+        signal,
+        deadlineAtMs,
+      );
+      return response;
     }
-  } catch (err) {
-    if (signal?.aborted) throw err;
-    // Fallback cleanly to legacy /api/v1/journey or Reclaim /plan
-  }
 
-  const fallbackOptions = await fetchJourneyOptions(fromStopId, toStopId, fromName, toName, journeyDate, signal);
-  const direct = fallbackOptions.filter((o) => o.kind === 'direct');
-  const transfer = fallbackOptions.filter((o) => o.kind === 'transfer');
-  const fallbackResp: JourneySearchResponse = {
-    journeyDate: journeyDate ?? '',
-    searchTimeIst: '',
-    calendarReliability: 'single_daily_unconfirmed',
-    directOptions: direct,
-    transferOptions: transfer,
-    counts: {
-      liveApproachingCount: direct.filter((o) => o.availabilityStatus === 'LIVE_APPROACHING').length,
-      upcomingScheduledCount: direct.filter(
-        (o) => o.availabilityStatus === 'SCHEDULED' || o.availabilityStatus === 'DELAYED',
-      ).length,
-      unconfirmedTimetableCount: direct.filter(
-        (o) =>
-          o.availabilityStatus === undefined || o.availabilityStatus === 'SCHEDULED_UNCONFIRMED',
-      ).length,
-      connectingCount: transfer.length,
-      directTotalCount: direct.length,
-    },
-  };
-  if (direct.length > 0 || transfer.length > 0) {
-    setCachedJourneySearch(fromStopId, toStopId, journeyDate ?? '', includeTransfers, fallbackResp);
-  }
-  return fallbackResp;
+    const manifest = await getTimetableManifest(signal).catch(() => null);
+    const datasetVersion = manifest?.version ?? '202611111411';
+    const cachedFull = await getCachedVerifiedSchedule({
+      originStopId: fromStopId,
+      destinationStopId: toStopId,
+      journeyDate: targetDate,
+      datasetVersion,
+      direction: 'full',
+    });
+    if (cachedFull) return cachedFull;
+
+    const params = new URLSearchParams({
+      from_stop: fromStopId,
+      to_stop: toStopId,
+      include_transfers: 'true',
+      limit: '20',
+      journey_date: targetDate,
+    });
+    if (fromName) params.set('from_name', fromName);
+    if (toName) params.set('to_name', toName);
+
+    const remaining = deadlineAtMs - Date.now();
+    if (remaining <= 400) {
+      throw new Error(SCHEDULE_UNAVAILABLE_ERROR);
+    }
+
+    try {
+      const raw = await fetchJsonWithTimeout(
+        `${BASE}/api/v1/journey/search?${params.toString()}`,
+        Math.min(5500, remaining),
+        signal,
+      );
+      if (isValidJourneySearchPayload(raw)) {
+        await setCachedVerifiedSchedule(
+          {
+            originStopId: fromStopId,
+            destinationStopId: toStopId,
+            journeyDate: targetDate,
+            datasetVersion,
+            direction: 'full',
+          },
+          raw,
+        );
+        return raw;
+      }
+    } catch (err) {
+      if (signal?.aborted) throw err;
+    }
+
+    // Controlled legacy fallback inside same shared deadline
+    const fallbackOpts = await fetchJourneyOptions(
+      fromStopId,
+      toStopId,
+      fromName,
+      toName,
+      targetDate,
+      signal,
+      deadlineAtMs,
+    );
+    const direct = fallbackOpts.filter((o) => o.kind === 'direct');
+    const transfer = fallbackOpts.filter((o) => o.kind === 'transfer');
+    const merged: JourneySearchResponse = {
+      journeyDate: targetDate,
+      searchTimeIst: '',
+      calendarReliability: 'single_daily_unconfirmed',
+      directOptions: direct,
+      transferOptions: transfer,
+      counts: {
+        liveApproachingCount: 0,
+        upcomingScheduledCount: direct.filter((o) => o.availabilityStatus === 'SCHEDULED').length,
+        unconfirmedTimetableCount: direct.filter(
+          (o) => o.availabilityStatus !== 'SCHEDULED',
+        ).length,
+        connectingCount: transfer.length,
+        directTotalCount: direct.length,
+      },
+    };
+    await setCachedVerifiedSchedule(
+      {
+        originStopId: fromStopId,
+        destinationStopId: toStopId,
+        journeyDate: targetDate,
+        datasetVersion,
+        direction: 'full',
+      },
+      merged,
+    );
+    return merged;
+  })().finally(() => {
+    inFlightMap.delete(dedupKey);
+  });
+
+  inFlightMap.set(dedupKey, runPromise);
+  const resolved = await runPromise;
+  return liveVehicles && liveVehicles.length > 0
+    ? overlayLiveVehiclesOnSearchResponse(resolved, liveVehicles)
+    : resolved;
 }
 
+/**
+ * Three-stage progressive journey pipeline:
+ * Stage 1: Direct buses load independently (<150ms via static GTFS index + IndexedDB; bounded fallback if needed)
+ * Stage 2: Live GPS availability attaches without blocking schedules
+ * Stage 3: Connecting journeys load in background; failures NEVER clear already-displayed direct buses.
+ */
 export async function fetchJourneySearchProgressive(
   fromStopId: string,
   toStopId: string,
@@ -322,10 +598,26 @@ export async function fetchJourneySearchProgressive(
     onDirectReady?: (partial: JourneySearchResponse) => void;
   },
   signal?: AbortSignal,
+  liveVehicles?: VehicleObservation[],
 ): Promise<JourneySearchResponse> {
-  const fullCached = getCachedJourneySearch(fromStopId, toStopId, journeyDate ?? '', true);
-  if (fullCached) {
-    return fullCached;
+  const targetDate = journeyDate || getTodayKolkataIso();
+  const manifest = await getTimetableManifest(signal).catch(() => null);
+  const datasetVersion = manifest?.version ?? '202611111411';
+
+  const cachedFull = await getCachedVerifiedSchedule({
+    originStopId: fromStopId,
+    destinationStopId: toStopId,
+    journeyDate: targetDate,
+    datasetVersion,
+    direction: 'full',
+  });
+  if (cachedFull) {
+    const hydrated =
+      liveVehicles && liveVehicles.length > 0
+        ? overlayLiveVehiclesOnSearchResponse(cachedFull, liveVehicles)
+        : cachedFull;
+    callbacks.onDirectReady?.(hydrated);
+    return hydrated;
   }
 
   callbacks.onStage?.('Finding direct buses...');
@@ -334,63 +626,55 @@ export async function fetchJourneySearchProgressive(
     toStopId,
     fromName,
     toName,
-    journeyDate,
+    targetDate,
     signal,
     false,
+    liveVehicles,
   );
   if (signal?.aborted) {
     throw new DOMException('Search aborted', 'AbortError');
   }
-  callbacks.onDirectReady?.(directOnly);
 
+  callbacks.onDirectReady?.(directOnly);
+  callbacks.onStage?.('Checking live GPS...');
+
+  // If connecting options already arrived from fallback, skip secondary connecting call.
   if (directOnly.transferOptions.length > 0) {
     return directOnly;
   }
 
   callbacks.onStage?.('Finding connecting journeys...');
-  return fetchJourneySearch(
-    fromStopId,
-    toStopId,
-    fromName,
-    toName,
-    journeyDate,
-    signal,
-    true,
-  );
-}
-
-export async function fetchJourneyOptions(
-  fromStopId: string,
-  toStopId: string,
-  fromName?: string,
-  toName?: string,
-  journeyDate?: string,
-  signal?: AbortSignal,
-): Promise<JourneyOption[]> {
-  const params = new URLSearchParams({
-    from_stop: fromStopId,
-    to_stop: toStopId,
-    limit: '12',
-  });
-  if (fromName) params.set('from_name', fromName);
-  if (toName) params.set('to_name', toName);
-  if (journeyDate) params.set('journey_date', journeyDate);
-
   try {
-    const data = await fetchJsonWithTimeout(`${BASE}/api/v1/journey?${params.toString()}`, 20000, signal);
-    if (Array.isArray(data)) return data as JourneyOption[];
+    const full = await fetchJourneySearch(
+      fromStopId,
+      toStopId,
+      fromName,
+      toName,
+      targetDate,
+      signal,
+      true,
+      liveVehicles,
+    );
+    // Merge safely: always keep verified direct buses even if connecting call returned fewer direct options
+    const mergedDirect =
+      full.directOptions.length >= directOnly.directOptions.length
+        ? full.directOptions
+        : directOnly.directOptions;
+    const combined: JourneySearchResponse = {
+      ...full,
+      directOptions: mergedDirect,
+      counts: {
+        ...full.counts,
+        directTotalCount: mergedDirect.length,
+        connectingCount: full.transferOptions.length,
+      },
+    };
+    return liveVehicles && liveVehicles.length > 0
+      ? overlayLiveVehiclesOnSearchResponse(combined, liveVehicles)
+      : combined;
   } catch (err) {
     if (signal?.aborted) throw err;
-    // Render asleep/unavailable: try public Reclaim /transit/v1/plan fallback
+    // CRITICAL: Never discard direct scheduled buses if connecting journeys fail or time out.
+    return directOnly;
   }
-
-  const fromLabel = fromName || fromStopId;
-  const toLabel = toName || toStopId;
-  const remote = (await fetchJsonWithTimeout(
-    `${RECLAIM_TRANSIT_REST}/plan?system=apsrtc&from=${encodeURIComponent(fromLabel)}&to=${encodeURIComponent(toLabel)}&max=8`,
-    12000,
-    signal,
-  )) as { options?: Array<Record<string, unknown>> };
-
-  return buildReclaimFallbackOptions(remote, fromLabel, toLabel);
 }
